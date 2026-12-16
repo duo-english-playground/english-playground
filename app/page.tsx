@@ -575,7 +575,7 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
   const playChant = () => {
     stopChant(); setPlaying(true);
     let beat = 0;
-    beatRef.current = setInterval(() => { sfx.beat(beat % 4 === 0); if (beat % 2 === 0) sfx.clap(); beat++; }, 620);
+    beatRef.current = setInterval(() => { sfx.beat(beat % 4 === 0); if (beat % 2 === 0) sfx.clap(); beat++; }, 850);
     stopRef.current = speakQueue(unit.chant, {
       rate: 0.85, onLine: setActiveLine,
       onDone: () => { stopChant(); onDone(); celebrate(); },
