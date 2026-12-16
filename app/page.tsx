@@ -580,7 +580,7 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
     stopChant(); setPlaying(true);
     stopRef.current = speakQueue(songLines, {
       rate: 0.85, mode: 'sing', song: song?.id,
-      onLine: (i) => { setActiveLine(i); sfx.singLine(i, song?.lines[i]?.notes, song?.step); },
+      onLine: (i) => { setActiveLine(i); }, // accompaniment is scheduled inside speakQueue, synced to the voice
       onDone: () => {
         // Last line has fully sung; keep it highlighted a beat before
         // settling, so celebrate never talks over the ending.
