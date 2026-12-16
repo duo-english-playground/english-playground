@@ -99,7 +99,7 @@ export const UNITS: Unit[] = [
       w('family','grandma','奶奶/外婆','👵'), w('family','grandpa','爷爷/外公','👴'),
       w('family','sister','姐妹','👧'), w('family','brother','兄弟','👦'),
       w('family','baby','宝宝','👶')],
-    frame: 'I love ___.',
+    frame: 'I love my ___.',
     chant: ['Mommy, daddy, I love you!', 'Grandma, grandpa, I love you!',
       'Sister, brother, baby too,', 'Family, family, I love you!'],
     story: [{ en: "Bunny is at home.", emoji: "🐰🏠" }, { en: "\"Hello, Mommy! Hello, Daddy!\"", emoji: "👩👨👋" }, { en: "Grandma gives Bunny a hug.", emoji: "👵🤗🐰" }, { en: "\"I love my family!\"", emoji: "🐰❤️🏠" }],
@@ -239,11 +239,47 @@ export const wordById = (id: string) => ALL_WORDS.find(x => x.id === id);
 /** a / an by sound (an elephant, an apple, an egg; a cat). */
 export const articleFor = (word: string) =>
   /^[aeiou]/i.test(word.trim()) ? 'an' : 'a';
-/** Fill a sentence frame, fixing "a ___" -> "an elephant" automatically. */
+/** Fill a sentence frame, fixing "a ___" -> "an elephant" automatically,
+ *  "one apples" -> "one apple", and capitalising a leading filler
+ *  ("___ please!" -> "Jump please!"). Callers must pass a filler that is
+ *  semantically valid for the frame — see frameFillers() below. */
 export function fillFrame(frame: string, wordEn: string): string {
-  return frame
+  const filled = frame
     .replace(/\ba\s+___/i, `${articleFor(wordEn)} ${wordEn}`)
-    .replace('___', wordEn);
+    .replace('___', wordEn)
+    .replace(/\bone\s+(\w+)s\b/i, 'one $1');
+  return filled.charAt(0).toUpperCase() + filled.slice(1);
+}
+
+/** A word/form that can grammatically fill a unit's sentence frame.
+ *  Not every vocabulary word fits its frame ("I'm bye-bye", "I like apple",
+ *  "This is my shoes" are all wrong), so each unit lists explicit fillers;
+ *  wordId links back to the vocabulary item for progress credit when the
+ *  filler is that word (possibly in plural form). */
+export type FrameFiller = { en: string; zh: string; emoji: string; wordId?: string };
+const ff = (unit: Unit, en: string, form = en): FrameFiller => {
+  const word = unit.words.find(x => x.en === en);
+  return { en: form, zh: word?.zh ?? '', emoji: word?.emoji ?? unit.emoji, wordId: word?.id };
+};
+export function frameFillers(unit: Unit): FrameFiller[] {
+  switch (unit.id) {
+    // "I'm ___" takes a name only — never hello/bye-bye/happy/friend/name.
+    case 'hello':
+      return [{ en: 'Mia', zh: '名字示例', emoji: '👧' },
+        { en: 'Leo', zh: '名字示例', emoji: '👦' }];
+    // "I like ___" takes plural/uncountable food forms, not "I like apple".
+    case 'food':
+      return [ff(unit, 'apple', 'apples'), ff(unit, 'banana', 'bananas'),
+        ff(unit, 'milk'), ff(unit, 'bread'), ff(unit, 'egg', 'eggs'),
+        ff(unit, 'rice'), ff(unit, 'strawberry', 'strawberries')];
+    // "This is my ___" takes singular nouns — "shoes" does not fit.
+    case 'toys':
+      return unit.words.filter(x => x.en !== 'shoes').map(x => ff(unit, x.en));
+    // colors / numbers / body / family / animals / commands: every word
+    // fits its frame as-is (numbers rely on the one-apple fix above).
+    default:
+      return unit.words.map(x => ff(unit, x.en));
+  }
 }
 /** Split a unit into small lessons of 3-4 new words (mainstream pacing). */
 export function subLessons(unit: Unit): Word[][] {
