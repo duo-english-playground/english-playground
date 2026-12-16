@@ -1,0 +1,9 @@
+# Cloudflare Pages (free plan). Git integration build settings:
+#   Build command:        npm run build:cf
+#   Build output dir:     out
+# Environment variables (Pages project -> Settings -> Variables and
+# Secrets, Production + Preview): SUPABASE_URL, SUPABASE_ANON_KEY
+# (same values as Netlify; never commit real values here).
+name = "english-playground"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "out"

@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "build:cf": "bash scripts/build-cloudflare.sh"
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.13",
