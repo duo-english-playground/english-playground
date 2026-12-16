@@ -389,6 +389,19 @@ a.song-video-link{display:inline-flex;align-items:center;justify-content:center;
 .parent-rate{margin:12px auto;max-width:640px}
 .parent-rate .row .big{flex:1 1 150px}
 .parent-rate .row button{min-height:56px}
+.parent-rate-entry{display:block;margin:12px auto;min-height:56px}
+/* Follow-along listening state: immediate, obvious, never looks dead */
+.listen-btn.listening{background:#ff5d8f;color:#fff;animation:listen-pulse 1s ease-in-out infinite}
+.listen-btn.checking{background:#ffd166;color:#7a5200}
+@keyframes listen-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+.listen-status{display:flex;align-items:center;justify-content:center;gap:10px;font-size:19px;font-weight:800;color:#c2255c;margin:12px auto}
+.listen-status.checking{color:#8a6500}
+.listen-dots{display:inline-flex;gap:5px}
+.listen-dots i{width:11px;height:11px;border-radius:50%;background:currentColor;animation:listen-dot .9s ease-in-out infinite}
+.listen-dots i:nth-child(2){animation-delay:.15s}
+.listen-dots i:nth-child(3){animation-delay:.3s}
+@keyframes listen-dot{0%,100%{transform:translateY(0);opacity:.45}50%{transform:translateY(-7px);opacity:1}}
+@media (prefers-reduced-motion:reduce){.listen-btn.listening,.listen-dots i{animation:none}}
 
 /* ---- Song video is the real singing; lyrics read-aloud is secondary ---- */
 .song-cta{font-size:21px;font-weight:900;color:#e05a8a;margin:4px 0 0}

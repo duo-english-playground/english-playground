@@ -388,18 +388,23 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
   const [gameStars, setGameStars] = useState(0);
   const [recUrl, setRecUrl] = useState('');
   const [recording, setRecording] = useState(false);
+  // Follow-along button state machine: idle -> listening -> checking -> idle.
+  // Every transition is visible so a tap never looks like "no reaction".
+  const [listenPhase, setListenPhase] = useState<'idle' | 'listening' | 'checking'>('idle');
+  const [liveHeard, setLiveHeard] = useState('');
   const recRef = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   // Honest follow-along assessment: recognition verdict (or parent rating),
   // never unconditional praise. Stars only for a genuinely correct repeat.
   const [feedback, setFeedback] = useState<{
     target: string; verdict: RepeatVerdict | 'unheard' | 'unavailable';
-    heard?: string; wrongWords?: string[]; byParent?: boolean;
+    heard?: string; wrongWords?: string[]; byParent?: boolean; reason?: string;
   } | null>(null);
   const [showParentRate, setShowParentRate] = useState(false);
   const [speakStars, setSpeakStars] = useState(0);
   const attemptsRef = useRef<Record<string, number>>({});
   const stopListenRef = useRef<(() => void) | null>(null);
+  const playbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const word = words[wordIdx % words.length];
   // Sentence-frame practice uses only semantically valid fillers for the
@@ -470,12 +475,13 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
   const applyVerdict = (
     target: string, verdict: RepeatVerdict | 'unheard' | 'unavailable',
     opts: { wordId?: string; heard?: string; wrongWords?: string[]; byParent?: boolean;
-      onPass?: () => void } = {},
+      reason?: string; onPass?: () => void } = {},
   ) => {
     const key = `${opts.wordId ?? ''}:${target.toLowerCase()}`;
     attemptsRef.current[key] = (attemptsRef.current[key] ?? 0) + 1;
     const tries = attemptsRef.current[key];
-    setFeedback({ target, verdict, heard: opts.heard, wrongWords: opts.wrongWords, byParent: opts.byParent });
+    setFeedback({ target, verdict, heard: opts.heard, wrongWords: opts.wrongWords,
+      byParent: opts.byParent, reason: opts.reason });
     const pass = (countRepeat: boolean) => {
       if (countRepeat && opts.wordId) {
         bump(opts.wordId, { repeated: 1 });
@@ -486,7 +492,7 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
     if (verdict === 'correct') {
       setBubble(`Yes! ${target}! 🎉`); setBurst(b => b + 1); sfx.correct();
       setMsg(opts.heard && !opts.byParent
-        ? `🎉 听到了「${opts.heard}」，${target} 说对啦！`
+        ? `🎉 我听到了：「${opts.heard}」，${target} 说对啦！`
         : `🎉 ${target} 说对啦！`);
       if (speakStars < 2) {
         setSpeakStars(s => s + 1);
@@ -497,19 +503,24 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
     } else if (verdict === 'close') {
       setBubble('So close! 👏'); sfx.pop();
       const wrong = opts.wrongWords?.filter(w => w !== target.toLowerCase());
-      setMsg(`👏 很接近啦！${opts.heard ? `听到的是「${opts.heard}」。` : ''}` +
+      setMsg(`👏 很接近啦！${opts.heard ? `我听到了：「${opts.heard}」。` : ''}` +
         (wrong?.length ? `注意 ${wrong.join('、')} 的发音，` : '') +
         `再听一遍示范：${target}`);
       setTimeout(() => speak(target, { rate: 0.72 }), 400);
       pass(true);
     } else {
       setBubble('Try again! 💪'); sfx.wrong();
+      // Same word failing twice (miss, unheard, or recognizer error)
+      // counts as practiced so the lesson never dead-ends.
       const giveUp = tries >= 2;
-      setMsg(verdict === 'unheard'
-        ? `👂 没听清，再大声一点试试。先听示范：${target}${giveUp ? '（练过啦，下次再来）' : ''}`
-        : `💪 ${opts.heard ? `听到的是「${opts.heard}」，和 ${target} 还不太像。` : ''}` +
+      setMsg(verdict === 'unavailable'
+        ? `👨‍👩‍👧 ${opts.reason ?? '这次没法自动识别'}。请家长听孩子跟读后评一评` +
+          `${giveUp ? '（已经练过啦，可以继续下一步）' : ''}`
+        : verdict === 'unheard'
+        ? `👂 没听清（识别结果是空的），再大声一点、离手机近一点试试。先听示范：${target}${giveUp ? '（练过啦，下次再来）' : ''}`
+        : `💪 ${opts.heard ? `我听到了：「${opts.heard}」，和 ${target} 还不太像。` : ''}` +
           `听示范，跟着慢慢说：${target}${giveUp ? '（练过啦，下次再来）' : ''}`);
-      setTimeout(() => speak(target, { rate: 0.72 }), 400);
+      if (verdict !== 'unavailable') setTimeout(() => speak(target, { rate: 0.72 }), 400);
       if (giveUp) pass(true);
     }
   };
@@ -518,8 +529,9 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
     setShowParentRate(false);
     applyVerdict(target, rating, { ...opts, byParent: true });
   };
-  /** Record for playback (best-effort, local only) while recognition listens.
-   *  Some Android browsers cannot run both; recognition is the priority. */
+  /** Record for playback (best-effort, local only). Used ONLY when speech
+   *  recognition is unsupported — never in parallel with recognition,
+   *  which steals the mic on Android. */
   const startPlaybackRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -541,46 +553,90 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
     streamRef.current?.getTracks().forEach(t => t.stop());
     streamRef.current = null;
   };
-  /** Main follow-along: listen, recognize, compare, honest feedback. */
+  /** Main follow-along: listen, recognize, compare, honest feedback.
+   *  State machine idle -> listening -> checking -> idle; every tap gets
+   *  immediate visible feedback and the result is guaranteed within ~7s
+   *  (listenOnce force-settles; a page-level watchdog is the last resort). */
   const assessRepeat = async (target: string,
     opts: { wordId?: string; onPass?: () => void } = {}) => {
-    if (recording) { stopListenRef.current?.(); return; }
-    setFeedback(null); setShowParentRate(false); setRecUrl('');
+    if (listenPhase === 'listening') {
+      // Tap-to-stop: show "checking" instantly, don't wait for onend.
+      setListenPhase('checking');
+      setMsg('⏳ 说完啦，正在判断…');
+      if (stopListenRef.current) stopListenRef.current();
+      else if (playbackTimerRef.current) {
+        // Unsupported-browser playback recording: stop it now.
+        clearTimeout(playbackTimerRef.current); playbackTimerRef.current = null;
+        stopPlaybackRecording(); setRecording(false);
+        setListenPhase('idle'); setShowParentRate(true);
+      }
+      return;
+    }
+    if (listenPhase === 'checking') return; // result is on its way (<1s)
+    setFeedback(null); setShowParentRate(false); setRecUrl(''); setLiveHeard('');
+    // Immediate feedback before any async work.
+    setListenPhase('listening'); setRecording(true);
+    sfx.pop();
     if (!recognitionSupported()) {
       // iOS Safari / in-app browsers: record for playback, parent rates.
-      setMsg('这个浏览器不能自动识别发音，录下来听一听，再请家长评一评 👨‍👩‍👧');
-      setRecording(true);
+      // Sequential only — recording and recognition never run together.
+      setFeedback({ target, verdict: 'unavailable',
+        reason: '这个浏览器不支持自动识别发音（iPhone Safari/微信内置浏览器常见）' });
+      setMsg('🎙️ 正在录，大声说完点「说完啦」，再请家长评一评 👨‍👩‍👧');
       await startPlaybackRecording();
-      setTimeout(() => { stopPlaybackRecording(); setRecording(false); setShowParentRate(true); }, 4000);
+      playbackTimerRef.current = setTimeout(() => {
+        playbackTimerRef.current = null;
+        stopPlaybackRecording(); setRecording(false);
+        setListenPhase('idle'); setShowParentRate(true);
+      }, 5000);
       return;
     }
     cancelSpeech();
-    setRecording(true);
-    setMsg(`🎙️ 正在听，大声说：${target}（说完点停止）`);
-    void startPlaybackRecording();
-    let result = await listenOnce({ registerStop: fn => { stopListenRef.current = fn; } });
-    // Mic contention with MediaRecorder can fail capture; retry voice-only.
-    if (!result.ok && result.error === 'audio-capture') {
-      stopPlaybackRecording();
-      result = await listenOnce({ registerStop: fn => { stopListenRef.current = fn; } });
-    }
-    stopPlaybackRecording();
-    setRecording(false); stopListenRef.current = null;
-    if (result.ok) {
-      const scored = scoreRepeat(target, result.transcripts);
-      applyVerdict(target, scored.verdict,
-        { ...opts, heard: scored.heard, wrongWords: scored.wrongWords });
-    } else if (result.error === 'not-allowed') {
-      setFeedback({ target, verdict: 'unavailable' });
-      setMsg('没有麦克风权限，没法识别。请家长听孩子跟读后评一评 👨‍👩‍👧');
+    setMsg(`👂 正在听…大声说：${target}（说完点「说完啦」）`);
+    // Recognition ONLY while assessing. Running MediaRecorder in parallel
+    // steals the mic on Android and recognition hears nothing — that was
+    // a main reason repeats never passed. Playback recording is only
+    // used in the unsupported-browser path above.
+    const startedAt = Date.now();
+    const listen = (timeoutMs: number) => listenOnce({
+      timeoutMs,
+      registerStop: fn => { stopListenRef.current = fn; },
+      onInterim: text => setLiveHeard(text),
+    });
+    try {
+      let result = await listen(7000);
+      if (!result.ok && result.error === 'audio-capture') {
+        // One clean retry, but never beyond the ~7s total budget.
+        const left = 7000 - (Date.now() - startedAt);
+        if (left > 1500) result = await listen(left);
+      }
+      setListenPhase('checking');
+      if (result.ok) {
+        const scored = scoreRepeat(target, result.transcripts);
+        if (!scored.heard.trim()) {
+          applyVerdict(target, 'unheard', opts);
+        } else {
+          applyVerdict(target, scored.verdict,
+            { ...opts, heard: scored.heard, wrongWords: scored.wrongWords });
+        }
+      } else if (result.error === 'no-speech' || result.error === 'aborted') {
+        applyVerdict(target, 'unheard', opts);
+      } else {
+        const reason =
+          result.error === 'not-allowed' ? '没有麦克风权限，没法识别（请在浏览器设置里允许麦克风）'
+          : result.error === 'network' ? '识别服务连不上网络（Chrome 识别需要联网）'
+          : result.error === 'audio-capture' ? '麦克风被占用或没采到声音'
+          : result.error === 'unsupported' ? '这个浏览器不支持自动识别发音'
+          : '识别出了点问题';
+        applyVerdict(target, 'unavailable', { ...opts, reason });
+        setShowParentRate(true);
+      }
+    } catch {
+      applyVerdict(target, 'unavailable', { ...opts, reason: '识别出了点问题' });
       setShowParentRate(true);
-    } else if (result.error === 'no-speech' || result.error === 'aborted') {
-      applyVerdict(target, 'unheard', opts);
-    } else {
-      // network/unknown (Chrome recognition needs network): parent rating.
-      setFeedback({ target, verdict: 'unavailable' });
-      setMsg('识别服务连不上，请家长听孩子跟读后评一评 👨‍👩‍👧');
-      setShowParentRate(true);
+    } finally {
+      // Button can never stay stuck in listening/checking.
+      setRecording(false); setListenPhase('idle'); stopListenRef.current = null;
     }
   };
   const onGameWin = (firstTry: boolean) => {
@@ -607,6 +663,18 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
       </div>
     </div>
   );
+
+  const listenLabel = (idle: string) =>
+    listenPhase === 'listening' ? '👂 正在听…说完点我'
+    : listenPhase === 'checking' ? '⏳ 正在判断…'
+    : idle;
+  const listenStatus = listenPhase !== 'idle' && (
+    <p className={`listen-status ${listenPhase}`} role="status" aria-live="polite">
+      <span className="listen-dots" aria-hidden><i /><i /><i /></span>
+      {listenPhase === 'listening'
+        ? <>正在听，大声说{liveHeard ? <>，我听到了：「{liveHeard}」</> : '…'}说完点上面的按钮</>
+        : '说完啦，正在判断…'}
+    </p>);
 
   return (
     <section className="card lesson">
@@ -651,26 +719,30 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
         </button>
         <div className="row">
           <button className="big" onClick={() => speak(word.en)}>🔊 听</button>
-          <button className="big alt" onClick={() => void assessRepeat(word.en, { wordId: word.id })}>
-            {recording ? '⏹ 说完啦' : '🎙️ 说给我听'}</button>
+          <button className={`big alt listen-btn ${listenPhase}`} aria-pressed={listenPhase === 'listening'}
+            onClick={() => void assessRepeat(word.en, { wordId: word.id })}>
+            {listenLabel('🎙️ 说给我听')}</button>
         </div>
         <div className="row">
           <button onClick={() => { setFeedback(null); setShowParentRate(false); setRecUrl(''); setWordIdx(i => (i + words.length - 1) % words.length); }}>⬅ 上一个</button>
           <span>{(wordIdx % words.length) + 1}/{words.length}{repeatedSet.has(word.id) ? ' ✓' : ''}</span>
           <button onClick={() => { setFeedback(null); setShowParentRate(false); setRecUrl(''); setWordIdx(i => i + 1); }}>下一个 ➡</button>
         </div>
+        {listenStatus}
         {recUrl && <audio controls src={recUrl} />}
         {feedback && feedback.target === word.en && (
           <p className={`feedback ${feedback.verdict}`}>
+            {feedback.heard && !feedback.byParent && <>👂 我听到了：「{feedback.heard}」<br /></>}
             {feedback.verdict === 'correct' ? `🌟 ${word.en} 说对啦${feedback.byParent ? '（家长评的）' : ''}！`
               : feedback.verdict === 'close' ? `👏 很接近！${feedback.wrongWords?.length ? `注意 ${feedback.wrongWords.join('、')}，` : ''}再听示范跟读一次`
-              : feedback.verdict === 'unavailable' ? '👨‍👩‍👧 这次没法自动识别，请家长评一评'
+              : feedback.verdict === 'unavailable' ? `👨‍👩‍👧 ${feedback.reason ?? '这次没法自动识别'}，请家长评一评`
+              : feedback.verdict === 'unheard' ? '👂 没听清（识别结果是空的），大声一点、离手机近一点再试'
               : `💪 还不太像，听示范慢慢说：${word.en}`}
           </p>)}
         {showParentRate
           ? parentRateButtons(word.en, { wordId: word.id })
-          : <button className="link" onClick={() => setShowParentRate(true)}>
-              识别不准？请家长来评</button>}
+          : <button className="big alt parent-rate-entry" onClick={() => setShowParentRate(true)}>
+              👨‍👩‍👧 识别不准？家长来评</button>}
       </div>)}
 
       {step === 3 && (<div className="center">
@@ -705,21 +777,25 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
         <div className="row wrap">{fillers.map((f, i) =>
           <button key={f.en} className="chip" onClick={() => { setFeedback(null); setShowParentRate(false); setRecUrl(''); setFrameIdx(i); speak(fillFrame(unit.frame, f.en)); }}>
             {f.emoji} {f.en}</button>)}</div>
-        <button className="big alt" onClick={() => void assessRepeat(fillFrame(unit.frame, filler.en),
+        <button className={`big alt listen-btn ${listenPhase}`} aria-pressed={listenPhase === 'listening'}
+          onClick={() => void assessRepeat(fillFrame(unit.frame, filler.en),
           { wordId: filler.wordId, onPass: () => markDone(5) })}>
-          {recording ? '⏹ 说完啦' : '🎙️ 说整句给我听'}</button>
+          {listenLabel('🎙️ 说整句给我听')}</button>
+        {listenStatus}
         {feedback && feedback.target === fillFrame(unit.frame, filler.en) && (
           <p className={`feedback ${feedback.verdict}`}>
+            {feedback.heard && !feedback.byParent && <>👂 我听到了：「{feedback.heard}」<br /></>}
             {feedback.verdict === 'correct' ? '🌟 整句说对啦！'
               : feedback.verdict === 'close' ? `👏 很接近！${feedback.wrongWords?.length ? `注意 ${feedback.wrongWords.join('、')}，` : ''}再听示范`
-              : feedback.verdict === 'unavailable' ? '👨‍👩‍👧 这次没法自动识别，请家长评一评'
+              : feedback.verdict === 'unavailable' ? `👨‍👩‍👧 ${feedback.reason ?? '这次没法自动识别'}，请家长评一评`
+              : feedback.verdict === 'unheard' ? '👂 没听清（识别结果是空的），大声一点、离手机近一点再试'
               : '💪 还不太像，听示范慢慢说整句'}
           </p>)}
         {showParentRate
           ? parentRateButtons(fillFrame(unit.frame, filler.en),
               { wordId: filler.wordId, onPass: () => markDone(5) })
-          : <button className="link" onClick={() => setShowParentRate(true)}>
-              识别不准？请家长来评</button>}
+          : <button className="big alt parent-rate-entry" onClick={() => setShowParentRate(true)}>
+              👨‍👩‍👧 识别不准？家长来评</button>}
       </div>)}
 
       {step === 6 && (
