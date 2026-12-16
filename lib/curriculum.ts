@@ -11,7 +11,7 @@ export type Word = { id: string; en: string; zh: string; emoji: string; action?:
 export type StoryLine = string | { en: string; emoji: string };
 export type StoryQuestion = { en: string; zh: string; answerEn: string; options: { en: string; emoji: string }[] };
 export type Unit = {
-  id: string; titleZh: string; titleEn: string; emoji: string; color: string;
+  id: string; level?: 0 | 1; titleZh: string; titleEn: string; emoji: string; color: string;
   goalZh: string; words: Word[];
   frame: string; // sentence frame with ___
   chant: string[]; // original chant lines (kept for backward compat)
@@ -192,6 +192,88 @@ export const UNITS: Unit[] = [
       { en: 'Listen!', zh: '听' }],
     parentTipZh: '玩 Simon Says 简化版：只说指令，孩子做对就击掌。',
   },
+  // ---- Level 1 ----
+  { id:'weather', level:1, titleZh:'天气', titleEn:'Weather', emoji:'🌦️', color:'#a8dadc',
+    goalZh:'听懂天气，能说今天天气怎么样。',
+    words:[w('weather','sunny','晴天','☀️','抬头看太阳'),w('weather','rainy','下雨','🌧️','假装撑伞'),w('weather','cloudy','多云','☁️','指指云'),w('weather','snowy','下雪','🌨️','接雪花'),w('weather','windy','刮风','💨','摇摇身体'),w('weather','hot','热','🥵','扇扇风'),w('weather','cold','冷','🥶','抱紧自己'),w('weather','rainbow','彩虹','🌈','画一道弧')],
+    frame:"It's ___ today.", chant:['Sunny, rainy, cloudy day,','Snowy, windy, hip hooray!','Hot and cold, rainbow bright,','Weather, weather, day and night!'], song:SONGS.weather,
+    story:[{en:'Bunny looks outside.',emoji:'🐰🪟'},{en:'It is rainy today.',emoji:'🌧️☂️'},{en:'Then the sun comes out.',emoji:'☀️😊'},{en:'"Look, a rainbow!"',emoji:'🐰🌈'}],
+    storyQ:{en:'What is in the sky?',zh:'天上有什么？',answerEn:'rainbow',options:[{en:'rainbow',emoji:'🌈'},{en:'snow',emoji:'🌨️'},{en:'cloud',emoji:'☁️'}]},
+    storyZh:'下雨后太阳出来，小兔子看见彩虹。',
+    tpr:[{en:'Pretend to hold an umbrella.',zh:'假装撑伞'},{en:'Shiver. It is cold!',zh:'发抖，好冷'},{en:'Fan yourself. It is hot!',zh:'扇风，好热'}],
+    parentTipZh:'出门前看窗外问 How is the weather? 孩子答 It is sunny.' },
+  { id:'school', level:1, titleZh:'学校', titleEn:'School', emoji:'🎒', color:'#ffd6a5',
+    goalZh:'认识学校用品，为幼儿园做准备。',
+    words:[w('school','teacher','老师','👩‍🏫','向老师挥手'),w('school','bag','书包','🎒','背上书包'),w('school','pencil','铅笔','✏️','假装写字'),w('school','crayon','蜡笔','🖍️','假装画画'),w('school','chair','椅子','🪑','坐下'),w('school','desk','桌子','🗄️','摸摸桌子'),w('school','school','学校','🏫','指指学校')],
+    frame:'I have a ___.', chant:['Teacher, teacher, hello, hello!','Bag and pencil, crayon too,','Chair and desk, school is fun,','Learn and play with everyone!'], song:SONGS.school,
+    story:[{en:'Bunny goes to school.',emoji:'🐰🎒🏫'},{en:'"Hello, Teacher!"',emoji:'👩‍🏫👋'},{en:'Bunny draws with a crayon.',emoji:'🐰🖍️🎨'},{en:'"School is fun!"',emoji:'🐰😄'}],
+    storyQ:{en:'What does Bunny draw with?',zh:'小兔子用什么画画？',answerEn:'crayon',options:[{en:'crayon',emoji:'🖍️'},{en:'pencil',emoji:'✏️'},{en:'bag',emoji:'🎒'}]},
+    storyZh:'小兔子去学校，用蜡笔画画。',
+    tpr:[{en:'Put on your bag.',zh:'背上书包'},{en:'Sit on the chair.',zh:'坐在椅子上'},{en:'Pretend to draw.',zh:'假装画画'}],
+    parentTipZh:'整理书包时说 I have a pencil，让孩子把文具放进包里。' },
+  { id:'transport', level:1, titleZh:'交通', titleEn:'Transport', emoji:'🚌', color:'#caffbf',
+    goalZh:'认识交通工具，模仿声音和动作。',
+    words:[w('transport','bus','公交车','🚌','转方向盘'),w('transport','train','火车','🚂','呜呜开火车'),w('transport','plane','飞机','✈️','张开手臂飞'),w('transport','boat','小船','⛵','摇摇晃晃划船'),w('transport','bike','自行车','🚲','蹬蹬脚'),w('transport','truck','卡车','🚚','大声嘀嘀'),w('transport','taxi','出租车','🚕','招招手')],
+    frame:'I see a ___.', chant:['Bus and train, plane and boat,','Bike and truck, taxi go!','Beep beep, choo choo, zoom zoom zoom,','Off we go, vroom vroom vroom!'], song:SONGS.transport,
+    story:[{en:'Bunny waits for the bus.',emoji:'🐰🚏🚌'},{en:'A train goes choo choo!',emoji:'🚂💨'},{en:'A plane flies in the sky.',emoji:'✈️☁️'},{en:'"I see a bus. Let us go!"',emoji:'🐰🚌'}],
+    storyQ:{en:'What flies in the sky?',zh:'什么在天上飞？',answerEn:'plane',options:[{en:'plane',emoji:'✈️'},{en:'boat',emoji:'⛵'},{en:'bike',emoji:'🚲'}]},
+    storyZh:'小兔子等公交，看见火车和飞机。',
+    tpr:[{en:'Drive the bus.',zh:'开公交车'},{en:'Fly like a plane.',zh:'像飞机一样飞'},{en:'Ride a bike.',zh:'骑自行车'}],
+    parentTipZh:'路上指认：I see a bus! 让孩子找找火车、飞机。' },
+  { id:'opposites', level:1, titleZh:'大小与方位', titleEn:'Big & Small', emoji:'🐘', color:'#ffc6ff',
+    goalZh:'理解大小、上下、里外、开关等反义词。',
+    words:[w('opposites','big','大','🐘','张开大手'),w('opposites','small','小','🐜','捏小手指'),w('opposites','up','上','⬆️','手指向上'),w('opposites','down','下','⬇️','手指向下'),w('opposites','in','里面','📥','把手放进去'),w('opposites','out','外面','📤','把手拿出来'),w('opposites','open','打开','📖','打开双手'),w('opposites','closed','关上','📕','合上双手')],
+    frame:"It's ___.", chant:['Big and small, up and down,','In and out, turn around!','Open, closed, clap clap clap,','Opposites are fun like that!'], song:SONGS.opposites,
+    story:[{en:'The elephant is big.',emoji:'🐘🌳'},{en:'The ant is small.',emoji:'🐜🍃'},{en:'Bird flies up, up, up.',emoji:'🐦⬆️'},{en:'"Big and small, friends!"',emoji:'🐘🐜❤️'}],
+    storyQ:{en:'Who is big?',zh:'谁大？',answerEn:'elephant',options:[{en:'elephant',emoji:'🐘'},{en:'ant',emoji:'🐜'},{en:'bird',emoji:'🐦'}]},
+    storyZh:'大象大，蚂蚁小，都是好朋友。',
+    tpr:[{en:'Make yourself big.',zh:'把自己变大'},{en:'Make yourself small.',zh:'把自己变小'},{en:'Point up. Point down.',zh:'指上，指下'}],
+    parentTipZh:'玩玩具时对比：big ball, small ball，让孩子递给你。' },
+  { id:'routine', level:1, titleZh:'作息', titleEn:'Daily Routine', emoji:'🌅', color:'#fdffb6',
+    goalZh:'听懂日常作息指令，养成好习惯。',
+    words:[w('routine','wake up','起床','⏰','伸懒腰'),w('routine','brush','刷牙','🪥','假装刷牙'),w('routine','wash','洗手','🧼','搓搓手'),w('routine','eat','吃饭','🍽️','假装吃饭'),w('routine','dress','穿衣服','👕','假装穿衣'),w('routine','sleep','睡觉','🛏️','双手合十睡觉'),w('routine','play','玩耍','🧸','开心玩耍')],
+    frame:'I can ___.', chant:['Wake up, brush, wash, wash, wash,','Eat and dress, play play play,','Sleep tight at the end of day,','Good habits, hip hooray!'], song:SONGS.routine,
+    story:[{en:'Bunny wakes up.',emoji:'🐰⏰🌅'},{en:'Brush, brush, brush.',emoji:'🪥😁'},{en:'Wash hands and eat breakfast.',emoji:'🧼🍞🥛'},{en:'"I can do it!"',emoji:'🐰💪'}],
+    storyQ:{en:'What does Bunny brush?',zh:'小兔子刷什么？',answerEn:'teeth',options:[{en:'teeth',emoji:'🦷'},{en:'hands',emoji:'👐'},{en:'hair',emoji:'💇'}]},
+    storyZh:'小兔子起床刷牙洗手吃早饭。',
+    tpr:[{en:'Pretend to brush your teeth.',zh:'假装刷牙'},{en:'Wash your hands.',zh:'洗洗手'},{en:'Pretend to sleep.',zh:'假装睡觉'}],
+    parentTipZh:'刷牙洗手时边做边说 Brush, brush! Wash, wash!' },
+  { id:'magic', level:1, titleZh:'礼貌用语', titleEn:'Magic Words', emoji:'✨', color:'#bdb2ff',
+    goalZh:'会用请、谢谢、对不起等礼貌用语。',
+    words:[w('magic','please','请','🙏','双手合十'),w('magic','thank you','谢谢','💐','鞠躬'),w('magic','sorry','对不起','🥺','低头道歉'),w('magic','excuse me','借过/打扰了','🚪','轻轻敲门'),w('magic',"you're welcome",'不客气','🤗','张开手'),w('magic','good morning','早上好','🌞','挥手问好'),w('magic','good night','晚安','🌙','挥手晚安')],
+    frame:'Say ___!', chant:['Please, thank you, magic words,','Sorry, excuse me, kind words,','Good morning, good night too,','Magic words for me and you!'], song:SONGS.magic,
+    story:[{en:'Bunny wants an apple.',emoji:'🐰🍎'},{en:'"Please?" says Bunny.',emoji:'🐰🙏'},{en:'Mommy gives an apple.',emoji:'👩🍎🐰'},{en:'"Thank you!" "You are welcome."',emoji:'🐰💐👩'}],
+    storyQ:{en:'What does Bunny say?',zh:'小兔子说什么？',answerEn:'thank you',options:[{en:'thank you',emoji:'💐'},{en:'sorry',emoji:'🥺'},{en:'good night',emoji:'🌙'}]},
+    storyZh:'小兔子说请和谢谢，妈妈说不客气。',
+    tpr:[{en:'Say please.',zh:'说请'},{en:'Say thank you.',zh:'说谢谢'},{en:'Say good night.',zh:'说晚安'}],
+    parentTipZh:'递东西时引导孩子说 Please / Thank you，说对就击掌。' },
+  { id:'shapes', level:1, titleZh:'形状', titleEn:'Shapes', emoji:'🔷', color:'#9bf6ff',
+    goalZh:'认识常见形状，能在生活中找形状。',
+    words:[w('shapes','circle','圆形','⭕','画一个圈'),w('shapes','square','正方形','🟦','画正方形'),w('shapes','triangle','三角形','🔺','手指搭三角'),w('shapes','rectangle','长方形','🟩','画长方形'),w('shapes','heart','爱心','❤️','双手比心'),w('shapes','star','星星','⭐','手指闪烁'),w('shapes','diamond','菱形','🔷','双手搭菱形')],
+    frame:"It's a ___.", chant:['Circle, square, triangle,','Rectangle and heart,','Star and diamond, look and see,','Shapes for you and me!'], song:SONGS.shapes,
+    story:[{en:'Bunny finds a circle.',emoji:'🐰⭕'},{en:'Bird finds a triangle.',emoji:'🐦🔺'},{en:'They make a house.',emoji:'🏠🎨'},{en:'"Shapes are fun!"',emoji:'🐰🐦⭐'}],
+    storyQ:{en:'What shape is the sun?',zh:'太阳是什么形状？',answerEn:'circle',options:[{en:'circle',emoji:'⭕'},{en:'square',emoji:'🟦'},{en:'heart',emoji:'❤️'}]},
+    storyZh:'小兔子和小鸟用形状搭房子。',
+    tpr:[{en:'Draw a circle in the air.',zh:'在空中画圆'},{en:'Make a heart.',zh:'比个爱心'},{en:'Point to a star.',zh:'指一指星星'}],
+    parentTipZh:'找形状游戏：盘子是 circle，窗户是 square。' },
+  { id:'seasons', level:1, titleZh:'季节', titleEn:'Seasons', emoji:'🍂', color:'#ffadad',
+    goalZh:'认识四季和季节特征。',
+    words:[w('seasons','spring','春天','🌸','闻花香'),w('seasons','summer','夏天','🏖️','假装游泳'),w('seasons','autumn','秋天','🍁','接落叶'),w('seasons','winter','冬天','⛄','堆雪人'),w('seasons','flower','花','🌷','闻一闻'),w('seasons','leaf','树叶','🍃','吹树叶'),w('seasons','snow','雪','❄️','接雪花')],
+    frame:'I like ___.', chant:['Spring and summer, autumn, winter,','Flowers, leaves and snow,','Seasons turn, round and round,','Watch them come and go!'], song:SONGS.seasons,
+    story:[{en:'In spring, flowers open.',emoji:'🌸🌷🐰'},{en:'In summer, Bunny swims.',emoji:'🏖️🏊'},{en:'In autumn, leaves fall.',emoji:'🍁🍂'},{en:'In winter, Bunny makes a snowman.',emoji:'⛄❄️'}],
+    storyQ:{en:'When does Bunny swim?',zh:'小兔子什么时候游泳？',answerEn:'summer',options:[{en:'summer',emoji:'🏖️'},{en:'winter',emoji:'⛄'},{en:'spring',emoji:'🌸'}]},
+    storyZh:'小兔子走过春夏秋冬。',
+    tpr:[{en:'Smell a flower.',zh:'闻闻花'},{en:'Pretend to swim.',zh:'假装游泳'},{en:'Catch a snowflake.',zh:'接雪花'}],
+    parentTipZh:'看窗外说季节：It is autumn. Leaves fall down.' },
+  { id:'jobs', level:1, titleZh:'职业', titleEn:'Jobs', emoji:'👩‍🚒', color:'#a0c4ff',
+    goalZh:'认识常见职业，表达长大想做什么。',
+    words:[w('jobs','doctor','医生','🩺','假装听诊'),w('jobs','firefighter','消防员','👩‍🚒','假装喷水'),w('jobs','cook','厨师','👨‍🍳','假装炒菜'),w('jobs','farmer','农民','👨‍🌾','假装种地'),w('jobs','driver','司机','🚖','转方向盘'),w('jobs','police officer','警察','👮','敬礼'),w('jobs','singer','歌手','🎤','假装唱歌')],
+    frame:'I want to be a ___.', chant:['Doctor, firefighter, cook,','Farmer, driver, look look look!','Police officer, singer too,','What do you want to do?'], song:SONGS.jobs,
+    story:[{en:'Doctor helps Bunny.',emoji:'🩺🐰'},{en:'Firefighter sprays water.',emoji:'👩‍🚒💦🔥'},{en:'Cook makes yummy food.',emoji:'👨‍🍳🍲'},{en:'"I want to be a doctor!"',emoji:'🐰🩺⭐'}],
+    storyQ:{en:'Who sprays water?',zh:'谁喷水灭火？',answerEn:'firefighter',options:[{en:'firefighter',emoji:'👩‍🚒'},{en:'cook',emoji:'👨‍🍳'},{en:'singer',emoji:'🎤'}]},
+    storyZh:'医生、消防员、厨师都来帮忙。',
+    tpr:[{en:'Pretend to be a doctor.',zh:'假装当医生'},{en:'Pretend to drive.',zh:'假装开车'},{en:'Pretend to sing.',zh:'假装唱歌'}],
+    parentTipZh:'角色扮演时问 What do you want to be? 孩子答职业词即可。' },
 ];
 
 // ---- Phonics line: phonological awareness first, then letter sounds ----
@@ -288,7 +370,11 @@ export function frameFillers(unit: Unit): FrameFiller[] {
     // "This is my ___" takes singular nouns — "shoes" does not fit.
     case 'toys':
       return unit.words.filter(x => x.en !== 'shoes').map(x => ff(unit, x.en));
-    // colors / numbers / body / family / animals / commands: every word
+    case 'weather': return unit.words.filter(x=>x.en!=='rainbow').map(x=>ff(unit,x.en));
+    case 'school': return ['bag','pencil','crayon','chair','desk'].map(en=>ff(unit,en));
+    case 'opposites': return ['big','small','open','closed'].map(en=>ff(unit,en));
+    case 'seasons': return ['spring','summer','autumn','winter'].map(en=>ff(unit,en));
+    // colors / numbers / transport / routine / magic / shapes / jobs: / body / family / animals / commands: every word
     // fits its frame as-is (numbers rely on the one-apple fix above).
     default:
       return unit.words.map(x => ff(unit, x.en));
