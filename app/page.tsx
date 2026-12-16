@@ -377,6 +377,8 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
   const [burst, setBurst] = useState(0);
   const [wordIdx, setWordIdx] = useState(0);
   const [frameIdx, setFrameIdx] = useState(0);
+  const [qaIdx, setQaIdx] = useState(0);
+  const [qaShown, setQaShown] = useState(false);
   const [heardSet, setHeardSet] = useState<Set<string>>(new Set());
   const [tappedId, setTappedId] = useState('');
   const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -420,6 +422,7 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
       ...storyPages(unit).map(pg => pg.en),
       ...fillers.map(f => fillFrame(unit.frame, f.en)),
       ...unit.tpr.map(t => t.en),
+      ...(unit.qa ?? []).flatMap(x => [x.q, x.a]),
       ...words.map(w => `Find the ${w.en}!`),
       ...unit.words.map(w => w.en),
       ...(unit.storyQ ? [unit.storyQ.en, ...unit.storyQ.options.map(o => o.en)] : []),
@@ -684,6 +687,17 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
 
       {step === 5 && (<div className="center">
         <p>句型小对话，家长问、孩子答 💬</p>
+        {unit.qa && unit.qa.length > 0 && (() => {
+          const qa = unit.qa[qaIdx % unit.qa.length];
+          return (<div className="qa-card">
+            <p className="small">🗣️ 问答轮换：先听问题，想一想再看答案</p>
+            <button className="big alt" onClick={() => { sfx.pop(); speak(qa.q, { rate: 0.8 }); }}>🔊 {qa.q}</button>
+            {qaShown
+              ? <button className="big" onClick={() => { sfx.pop(); speak(qa.a, { rate: 0.8 }); }}>💬 {qa.a}</button>
+              : <button className="big" onClick={() => { setQaShown(true); speak(qa.a, { rate: 0.8 }); }}>👀 看答案，听一听</button>}
+            <button className="link" onClick={() => { setQaIdx(i => i + 1); setQaShown(false); }}>换一个问题 🔄</button>
+          </div>);
+        })()}
         <p className="frame big-frame">{fillFrame(unit.frame, filler.en)}</p>
         <button className="wordCard" onClick={() => { sfx.pop(); speak(fillFrame(unit.frame, filler.en)); if (filler.wordId) bump(filler.wordId, { heard: 1 }); }}>
           <span>{filler.emoji}</span><b>{filler.en}</b><small>{filler.zh} · 点我听整句</small>
@@ -818,7 +832,8 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
         <button className={tab === 'story' ? 'tab on' : 'tab'} onClick={() => { stopChant(); setTab('story'); }}>📖 绘本故事</button>
       </div>
       {tab === 'chant' && (<>
-        {song && <p className="song-title">🎶 {song.titleEn}<br /><small>{song.titleZh} · 真人儿歌视频</small></p>}
+        {song && <p className="song-title">🎶 {song.titleEn}<br /><small>{song.titleZh}</small></p>}
+        {song && <p className="song-cta">▶️ 点下面视频，看真人唱儿歌，跟着一起唱！🎤</p>}
         {song && (<>
           <div className="song-video">
             <iframe
@@ -840,21 +855,23 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
             <button type="button" className="big alt" onClick={reloadVideo}>🔄 重新加载视频</button>
           </div>
         </>)}
-        <p>点视频播放，跟着真人一起唱，拍拍手！👏</p>
         {videoSlow && !videoReady && (
-          <p className="msg">📺 视频没加载出来，可能是B站限制——点「在B站打开」看，或者先点下面的歌词跟读。</p>
+          <p className="msg">📺 视频没加载出来，可能是B站限制——点「在B站打开」看真人唱。</p>
         )}
-        {songLines.map((l, i) =>
-          <button key={`${i}-${l}`} type="button"
-            className={`chant chant-line ${i === activeLine ? 'chant-on' : ''}`}
-            onClick={() => { sfx.pop(); setActiveLine(i); speak(l, { rate: 0.85 }); }}
-            aria-label={`听这一行：${l}`}>{l} 🔊</button>)}
         <div className="row song-actions">
-          {playing
-            ? <button className="big alt" onClick={stopChant}>⏹ 停</button>
-            : <button className="big alt" onClick={readLyrics}>🔊 跟读歌词</button>}
-          <button className="big" onClick={finishSong}>{listened ? '✅ 我听完啦' : '🎧 我听完啦'}</button>
+          <button className="big song-done" onClick={finishSong}>{listened ? '✅ 我听完啦' : '🎧 我听完啦'}</button>
         </div>
+        <details className="lyrics-box">
+          <summary>📝 歌词跟读（念的，不是唱的；唱的在上面视频里）</summary>
+          {songLines.map((l, i) =>
+            <button key={`${i}-${l}`} type="button"
+              className={`chant chant-line ${i === activeLine ? 'chant-on' : ''}`}
+              onClick={() => { sfx.pop(); setActiveLine(i); speak(l, { rate: 0.85 }); }}
+              aria-label={`听这一行：${l}`}>{l} 🔊</button>)}
+          {playing
+            ? <button className="link" onClick={stopChant}>⏹ 停跟读</button>
+            : <button className="link" onClick={readLyrics}>🔊 逐行跟读歌词</button>}
+        </details>
       </>)}
       {tab === 'story' && (<>
         {page < pages.length ? (<>
