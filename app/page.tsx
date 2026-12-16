@@ -549,6 +549,7 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
   const [answered, setAnswered] = useState(false);
   const stopRef = useRef<(() => void) | null>(null);
   const beatRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const doneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pages = storyPages(unit);
   const q = unit.storyQ;
   const options = useMemo(() => {
@@ -568,17 +569,29 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
   const stopChant = useCallback(() => {
     stopRef.current?.(); stopRef.current = null;
     if (beatRef.current) clearInterval(beatRef.current);
-    beatRef.current = null; setPlaying(false); setActiveLine(-1);
+    if (doneTimerRef.current) clearTimeout(doneTimerRef.current);
+    beatRef.current = null; doneTimerRef.current = null;
+    setPlaying(false); setActiveLine(-1);
   }, []);
   useEffect(() => stopChant, [stopChant]);
 
   const playChant = () => {
     stopChant(); setPlaying(true);
-    let beat = 0;
-    beatRef.current = setInterval(() => { sfx.beat(beat % 4 === 0); if (beat % 2 === 0) sfx.clap(); beat++; }, 850);
     stopRef.current = speakQueue(unit.chant, {
-      rate: 0.85, onLine: setActiveLine,
-      onDone: () => { stopChant(); onDone(); celebrate(); },
+      rate: 0.85, mode: 'sing',
+      onLine: (i) => { setActiveLine(i); sfx.singLine(i); },
+      onDone: () => {
+        // Last line has fully sung; keep it highlighted a beat before
+        // settling, so celebrate never talks over the ending.
+        if (beatRef.current) clearInterval(beatRef.current);
+        beatRef.current = null;
+        doneTimerRef.current = setTimeout(() => {
+          doneTimerRef.current = null;
+          stopRef.current = null;
+          setPlaying(false); setActiveLine(-1);
+          onDone(); celebrate();
+        }, 900);
+      },
     });
   };
   const readPage = (i: number) => { sfx.pop(); speak(pages[i].en, { rate: 0.8 }); };
