@@ -1,0 +1,17 @@
+{
+  "schema_version": "opengop_v1",
+  "model_name": "opengop-distilhubert-int8",
+  "backbone": "ntu-spml/distilhubert",
+  "hidden_dim": 768,
+  "vocab_size": 42,
+  "frame_ms": 20.0,
+  "encoder_onnx": "encoder_ctc_superb_int8.onnx",
+  "mini_gopt_onnx": "mini_gopt_scorer.onnx",
+  "tier1_head_json": "tier1_utterance_head.json",
+  "license": "Apache-2.0",
+  "artifact_sizes_mb": {
+    "encoder_fp32_mb": 94.17,
+    "encoder_int8_mb": 50.46,
+    "mini_gopt_mb": 9.86
+  }
+}
