@@ -633,6 +633,10 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
               </button>))}
           </div>
           {answered && <p className="msg">🎉 答对啦！</p>}
+          {!answered && options.length > 0 && options.every(o => wrongOpts.includes(o.en)) && (<>
+            <p className="msg">没关系，再试一次！🌈</p>
+            <button className="big" onClick={() => setWrongOpts([])}>↺ 再玩一次</button>
+          </>)}
           <button className="link" onClick={() => { setPage(0); setAnswered(false); setWrongOpts([]); }}>↺ 再读一遍绘本</button>
         </>)}
       </>)}
@@ -658,16 +662,23 @@ function Games({ unit, words, part, wins, bump, onWin, encourage }: {
       <p><b>{GAME_NAMES[type]}</b> · 已找对 {wins} 次（找对 2 次过关）</p>
       <GameRound key={`${type}-${round}`} type={type} unit={unit} words={words} bump={bump}
         onWin={firstTry => onWin(firstTry)} encourage={encourage}
-        onNext={() => setRound(r => r + 1)} />
+        onNext={() => setRound(r => r + 1)}
+        onRetry={() => setRound(r => r + GAME_TYPES.length)} />
     </div>
   );
 }
 
-function GameRound({ type, unit, words, bump, onWin, encourage, onNext }: {
+function GameRound({ type, unit, words, bump, onWin, encourage, onNext, onRetry }: {
   type: string; unit: Unit; words: Word[]; bump: Bump;
   onWin: (firstTry: boolean) => void; encourage: () => void; onNext: () => void;
+  onRetry: () => void;
 }) {
-  const setup = useMemo(() => {
+  // Setup is created ONCE per round (useState initializer, remounted by key).
+  // It must NOT be a useMemo on [unit, words]: `words` is a fresh slice on
+  // every parent render, so each miss (which updates progress data) used to
+  // re-randomize target+options while `wrong` stayed — the new target could
+  // land on an already-disabled card and the round became unwinnable.
+  const [setup] = useState(() => {
     // Target comes from this sub-lesson; options are deduped by id/word/emoji
     // and always include the target, so every round is winnable.
     const target = pick(words.filter(isPictureWord).length ? words.filter(isPictureWord) : words);
@@ -681,7 +692,7 @@ function GameRound({ type, unit, words, bump, onWin, encourage, onNext }: {
     const memoryWords = pickDistinctWords([words, unit.words], 2);
     return { target, options, count, countChoices,
       cards: shuffle(memoryWords.flatMap(w => [{ key: `${w.id}a`, w }, { key: `${w.id}b`, w }])) };
-  }, [unit, words]);
+  });
   const { target, options, count, countChoices, cards } = setup;
   const [wrong, setWrong] = useState<string[]>([]);
   const [won, setWon] = useState(false);
@@ -693,6 +704,18 @@ function GameRound({ type, unit, words, bump, onWin, encourage, onNext }: {
   const prompt = type === 'feed' ? `Give Bunny the ${target.en}!`
     : type === 'count' ? `Count the ${itemEn}!`
     : `Find the ${target.en}!`;
+
+  // Never-stuck fallback: every option tapped and still not won -> offer a
+  // fresh round of the same game. (With a stable setup the target is always
+  // among the options, so this is only a safety net.)
+  const exhausted = !won && (
+    ((type === 'listen' || type === 'hide' || type === 'feed') &&
+      options.length > 0 && options.every(o => wrong.includes(o.id))) ||
+    (type === 'count' && counted.size >= count &&
+      countChoices.every(n => wrong.includes(`n${n}`))));
+  const onlyTargetLeft = !won && (type === 'listen' || type === 'hide' || type === 'feed') &&
+    options.filter(o => !wrong.includes(o.id)).length === 1 &&
+    !wrong.includes(target.id);
 
   useEffect(() => { const t = setTimeout(() => speak(prompt, { rate: 0.8 }), 350); return () => clearTimeout(t); },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -711,7 +734,7 @@ function GameRound({ type, unit, words, bump, onWin, encourage, onNext }: {
     encourage();
   };
   const optionCard = (o: Word, extra = '') => (
-    <button key={o.id} className={`wordCard ${extra} ${won && o.id === target.id ? 'correct' : ''}`}
+    <button key={o.id} className={`wordCard ${extra} ${won && o.id === target.id ? 'correct' : ''} ${onlyTargetLeft && o.id === target.id ? 'hint-pulse' : ''}`}
       disabled={wrong.includes(o.id) || won}
       onClick={() => o.id === target.id ? win() : miss(o.id)}>
       <span>{o.emoji}</span>
@@ -729,7 +752,7 @@ function GameRound({ type, unit, words, bump, onWin, encourage, onNext }: {
         <div className="grid game-grid">{options.map(o => {
           const revealed = won && o.id === target.id || wrong.includes(o.id);
           return (
-            <button key={o.id} className={`wordCard grass ${won && o.id === target.id ? 'correct pop-in' : ''}`}
+            <button key={o.id} className={`wordCard grass ${won && o.id === target.id ? 'correct pop-in' : ''} ${onlyTargetLeft && o.id === target.id ? 'hint-pulse' : ''}`}
               disabled={wrong.includes(o.id) || won}
               onClick={() => o.id === target.id ? win() : miss(o.id)}>
               <span>{revealed ? o.emoji : '🌿'}</span>
@@ -801,6 +824,13 @@ function GameRound({ type, unit, words, bump, onWin, encourage, onNext }: {
         </div>
       </>)}
 
+      {onlyTargetLeft && <p className="msg">💡 就剩一个啦，点它试试！</p>}
+      {exhausted && (<>
+        <p className="msg">没关系，我们再玩一次！🌈</p>
+        <button className="big" onClick={onRetry}>↺ 再玩一次</button>
+      </>)}
+      {!won && !exhausted &&
+        <button className="link" onClick={onRetry}>↺ 换一局再玩</button>}
       {won && <button className="big" onClick={onNext}>再玩一个 ▶</button>}
     </div>
   );
@@ -858,6 +888,10 @@ function ReviewQuiz({ reviews, mutate, celebrate, encourage, onDone }: {
             {answered && o.id === target.id && <b>{o.en}</b>}
           </button>))}
       </div>
+      {!answered && options.length > 0 && options.every(o => wrong.includes(o.id)) && (<>
+        <p className="msg">没关系，再试一次！🌈</p>
+        <button className="big" onClick={() => setWrong([])}>↺ 再玩一次</button>
+      </>)}
       <p className="small">答对的词过几天再复习，答错的明天再见一面</p>
     </div>
   );
@@ -972,6 +1006,10 @@ function AwarenessQuiz({ bump, mutate, celebrate, encourage }: {
               }
             }}>{o}</button>))}
       </div>
+      {!won && q.options.length > 0 && q.options.every(o => wrong.includes(o)) && (<>
+        <p className="msg">没关系，再试一次！🌈</p>
+        <button className="big" onClick={() => setWrong([])}>↺ 再玩一次</button>
+      </>)}
       {won && <button className="big" onClick={() => setRound(r => r + 1)}>下一题 ▶</button>}
     </div>
   );

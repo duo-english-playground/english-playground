@@ -317,3 +317,6 @@ footer{text-align:center;color:#999;font-size:14px;padding:16px 8px calc(8px + e
   .confetti{display:none}
   .chant{transition:none}
 }
+.hint-pulse{outline:4px solid #ffb703;animation:hint-pulse 1s ease-in-out infinite}
+@keyframes hint-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+@media (prefers-reduced-motion: reduce){.hint-pulse{animation:none}}
