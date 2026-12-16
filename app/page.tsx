@@ -11,6 +11,10 @@ import {
 } from '@/lib/storage';
 import { speak, speakQueue, cancelSpeech, preloadSpeech, sfx } from '@/lib/speech';
 import { listenOnce, recognitionSupported, scoreRepeat, type RepeatVerdict } from '@/lib/recognition';
+import {
+  opengopEnabled, setOpengopEnabled, opengopDownloaded, downloadOpengop,
+  deleteOpengopCache, assessWithOpengop, OPENGOP_TOTAL_MB,
+} from '@/lib/opengop';
 
 type View = 'home' | 'lesson' | 'phonics' | 'parent';
 const STEPS = ['热身', '听词点图', '跟读', '动作指令', '玩游戏', '句型对话', '复习旧词', '得星啦'] as const;
@@ -344,10 +348,71 @@ export default function Page() {
             }}>使用这个同步码</button>
           </div>
           {syncMsg && <p>{syncMsg}</p>}
+          <OpengopToggle />
         </section>
       )}
       <footer>听说优先 · 理解先于开口 · 不考试、不刷题，玩中学 🌈</footer>
     </main>
+  );
+}
+
+/** Parent opt-in: OpenGOP precise pronunciation assessment (default off).
+ *  Turning it on downloads ~76MB once (Wi-Fi suggested) into the browser
+ *  cache; assessment then runs on-device. Off = existing recognition. */
+function OpengopToggle() {
+  const [on, setOn] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [label, setLabel] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    setOn(opengopEnabled());
+    void opengopDownloaded().then(setDownloaded);
+  }, []);
+  const toggle = async () => {
+    setError('');
+    if (on) {
+      setOpengopEnabled(false); setOn(false);
+      return;
+    }
+    setProgress(0);
+    try {
+      await downloadOpengop((ratio, l) => { setProgress(ratio); setLabel(l); });
+      setDownloaded(true);
+      setOpengopEnabled(true); setOn(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '下载失败，请检查网络后重试');
+      setOpengopEnabled(false); setOn(false);
+    } finally {
+      setProgress(null);
+    }
+  };
+  return (
+    <div className="opengop-box">
+      <h3>🎯 精准发音评估（OpenGOP，可选）</h3>
+      <p className="small">开启后跟读会用本地发音模型逐音评估（只给鼓励性反馈，不显示分数），
+        录音不上传。首次开启需下载约 {OPENGOP_TOTAL_MB}MB，建议连 Wi-Fi；
+        下载后缓存在本机，之后不用再下。关闭则用原来的语音识别评估。</p>
+      <button className={`big ${on ? '' : 'alt'}`} disabled={progress !== null}
+        aria-pressed={on} onClick={() => void toggle()}>
+        {progress !== null
+          ? `⬇️ 正在下载${label}… ${Math.round(progress * 100)}%`
+          : on ? '✅ 精准评估已开启（点此关闭）'
+          : downloaded ? '开启精准发音评估（已下载，不用流量）'
+          : `开启精准发音评估（下载约 ${OPENGOP_TOTAL_MB}MB）`}
+      </button>
+      {progress !== null && (
+        <div className="opengop-progress" role="progressbar"
+          aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+          <div style={{ width: `${Math.round(progress * 100)}%` }} />
+        </div>)}
+      {error && <p className="small">⚠️ {error}。跟读仍可用原来的识别评估，不影响上课。</p>}
+      {downloaded && progress === null && (
+        <button className="link" onClick={async () => {
+          await deleteOpengopCache();
+          setDownloaded(false); setOpengopEnabled(false); setOn(false);
+        }}>删除已下载的评估模型（释放约 {OPENGOP_TOTAL_MB}MB）</button>)}
+    </div>
   );
 }
 
@@ -404,6 +469,8 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
   const [speakStars, setSpeakStars] = useState(0);
   const attemptsRef = useRef<Record<string, number>>({});
   const stopListenRef = useRef<(() => void) | null>(null);
+  const recBlobRef = useRef<Blob | null>(null);
+  const recDoneRef = useRef<(() => void) | null>(null);
   const playbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const word = words[wordIdx % words.length];
@@ -540,10 +607,13 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
       rec.ondataavailable = e => chunks.current.push(e.data);
       rec.onstop = () => {
         if (chunks.current.length) {
-          setRecUrl(URL.createObjectURL(new Blob(chunks.current, { type: rec.mimeType || 'audio/webm' })));
+          recBlobRef.current = new Blob(chunks.current, { type: rec.mimeType || 'audio/webm' });
+          setRecUrl(URL.createObjectURL(recBlobRef.current));
         }
         stream.getTracks().forEach(t => t.stop());
         if (streamRef.current === stream) streamRef.current = null;
+        recDoneRef.current?.();
+        recDoneRef.current = null;
       };
       recRef.current = rec; rec.start();
     } catch { /* no mic for playback; recognition/parent rating still works */ }
@@ -574,9 +644,53 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
     }
     if (listenPhase === 'checking') return; // result is on its way (<1s)
     setFeedback(null); setShowParentRate(false); setRecUrl(''); setLiveHeard('');
+    recBlobRef.current = null;
     // Immediate feedback before any async work.
     setListenPhase('listening'); setRecording(true);
     sfx.pop();
+    // OpenGOP precise assessment (parent opt-in, models already downloaded):
+    // record -> on-device phoneme scoring. Any failure falls back to
+    // parent rating below, never blocks the lesson.
+    if (opengopEnabled() && await opengopDownloaded()) {
+      cancelSpeech();
+      setMsg(`🎙️ 正在录，大声说：${target}（说完点「说完啦」）`);
+      await startPlaybackRecording();
+      if (!recRef.current) {
+        setRecording(false); setListenPhase('idle');
+        applyVerdict(target, 'unavailable', { ...opts, reason: '没有麦克风权限，没法录音评估' });
+        setShowParentRate(true);
+        return;
+      }
+      await new Promise<void>(resolve => {
+        let settled = false;
+        const finish = () => { if (!settled) { settled = true; resolve(); } };
+        recDoneRef.current = finish;
+        stopListenRef.current = () => { stopPlaybackRecording(); setTimeout(finish, 800); };
+        playbackTimerRef.current = setTimeout(() => {
+          playbackTimerRef.current = null;
+          stopPlaybackRecording();
+          setTimeout(finish, 800);
+        }, 7000);
+      });
+      if (playbackTimerRef.current) {
+        clearTimeout(playbackTimerRef.current); playbackTimerRef.current = null;
+      }
+      stopListenRef.current = null;
+      setRecording(false); setListenPhase('checking');
+      setMsg('⏳ 说完啦，正在判断发音…');
+      const blob = recBlobRef.current;
+      const result = blob ? await assessWithOpengop(blob, target) : null;
+      setListenPhase('idle');
+      if (result) {
+        applyVerdict(target, result.verdict,
+          { ...opts, wrongWords: result.weakWords.filter(w => w.toLowerCase() !== target.toLowerCase()) });
+      } else {
+        applyVerdict(target, 'unavailable',
+          { ...opts, reason: '精准评估这次没成功（模型或录音问题）' });
+        setShowParentRate(true);
+      }
+      return;
+    }
     if (!recognitionSupported()) {
       // iOS Safari / in-app browsers: record for playback, parent rates.
       // Sequential only — recording and recognition never run together.

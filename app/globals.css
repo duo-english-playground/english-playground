@@ -410,3 +410,10 @@ a.song-video-link{display:inline-flex;align-items:center;justify-content:center;
 .lyrics-box{max-width:640px;margin:14px auto 0;text-align:center}
 .lyrics-box summary{cursor:pointer;font-size:16px;opacity:.75;padding:10px;min-height:48px}
 .qa-card{display:flex;flex-direction:column;gap:10px;align-items:center;background:#fff7e6;border-radius:18px;padding:14px;margin:10px auto;max-width:640px}
+
+/* OpenGOP optional precise assessment (parent corner) */
+.opengop-box{margin-top:20px;padding:16px;background:#f3fbf0;border:2px dashed #95d5b2;border-radius:18px}
+.opengop-box .big{display:block;width:100%;min-height:56px;margin-top:10px}
+.opengop-box .link{display:block;margin-top:10px;min-height:48px}
+.opengop-progress{height:14px;background:#e3e8d1;border-radius:999px;overflow:hidden;margin-top:10px}
+.opengop-progress>div{height:100%;background:#51cf66;border-radius:999px;transition:width .2s}
