@@ -14,12 +14,17 @@ export const dynamic = 'force-dynamic';
 
 const HEADERS = {
   'Content-Type': 'audio/mpeg',
-  'Cache-Control': 'public, max-age=86400, immutable',
+  // Netlify CDN caches by path and ignores ?text= unless told to vary,
+  // which served the same audio for every word. Vary on the text param
+  // and keep shared caching off; browsers may still cache per-URL.
+  'Cache-Control': 'private, max-age=86400',
+  'Netlify-Vary': 'query=text',
+  'CDN-Cache-Control': 'no-store',
 };
 
 function mp3(buf: Buffer, type = 'audio/mpeg') {
   return new NextResponse(new Uint8Array(buf), {
-    headers: { 'Content-Type': type, 'Cache-Control': HEADERS['Cache-Control'], 'Content-Length': String(buf.byteLength) },
+    headers: { 'Content-Type': type, 'Cache-Control': HEADERS['Cache-Control'], 'Netlify-Vary': 'query=text', 'CDN-Cache-Control': 'no-store', 'Content-Length': String(buf.byteLength) },
   });
 }
 
