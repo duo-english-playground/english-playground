@@ -4,12 +4,16 @@
 // Response). All chants, stories and dialogues below are original.
 
 export type Word = { id: string; en: string; zh: string; emoji: string; action?: string };
+/** One picture-book page. Plain strings are accepted for backward compat. */
+export type StoryLine = string | { en: string; emoji: string };
+export type StoryQuestion = { en: string; zh: string; answerEn: string; options: { en: string; emoji: string }[] };
 export type Unit = {
   id: string; titleZh: string; titleEn: string; emoji: string; color: string;
   goalZh: string; words: Word[];
   frame: string; // sentence frame with ___
   chant: string[]; // original chant lines
-  story: string[]; // original mini story / scenario lines (English, simple)
+  story: StoryLine[]; // original picture-book pages (big emoji scene + one sentence)
+  storyQ?: StoryQuestion; // tap-the-picture question at the end of the story
   storyZh: string;
   tpr: { en: string; zh: string }[];
   parentTipZh: string;
@@ -22,15 +26,15 @@ export const UNITS: Unit[] = [
   {
     id: 'hello', titleZh: '打招呼', titleEn: 'Hello!', emoji: '👋', color: '#ff8fab',
     goalZh: '能听懂问候，愿意挥手说 Hello，并说出名字和心情。',
-    words: [w('hello','hello','你好','👋','挥挥手'), w('bye-bye','再见','👋','挥手再见'),
+    words: [w('hello','hello','你好','👋','挥挥手'), w('hello','bye-bye','再见','👋','挥手再见'),
       w('happy','开心','😊','做开心的脸'), w('sad','难过','😢','做难过的脸'),
       w('sleepy','困了','😴','假装睡觉'), w('friend','朋友','🧒','和朋友击掌'),
       w('name','名字','🏷️','指指自己')],
     frame: "Hello! I'm ___.",
     chant: ['Hello, hello, wave your hand!', 'Hello, hello, I am your friend!',
       'Happy, happy, smile, smile, smile!', 'Bye-bye, bye-bye, see you soon!'],
-    story: ['Bunny sees a little bird.', '"Hello!" says Bunny.', '"Hello!" says the bird.',
-      'They smile and play together.'],
+    story: [{ en: "Bunny sees a little bird.", emoji: "🐰🐦" }, { en: "\"Hello!\" says Bunny.", emoji: "🐰👋" }, { en: "\"Hello!\" says the bird.", emoji: "🐦👋" }, { en: "They smile and play together.", emoji: "🐰🐦🎈" }],
+    storyQ: { en: 'Who says hello?', zh: '谁在打招呼？', answerEn: 'bunny', options: [{ en: 'bunny', emoji: '🐰' }, { en: 'cat', emoji: '🐱' }, { en: 'fish', emoji: '🐟' }] },
     storyZh: '小兔子遇见小鸟，互相打招呼，一起玩。',
     tpr: [{ en: 'Wave your hand.', zh: '挥挥手' }, { en: 'Smile!', zh: '笑一个' },
       { en: 'Clap your hands.', zh: '拍拍手' }, { en: 'Say bye-bye.', zh: '说再见' }],
@@ -46,8 +50,8 @@ export const UNITS: Unit[] = [
     frame: 'I see ___.',
     chant: ['Red and blue, yellow too,', 'Green and pink, I see you!',
       'Orange, purple, what a rainbow!', 'Colors, colors, everywhere!'],
-    story: ['Bunny paints a rainbow.', 'Red, orange, yellow, green.',
-      'Blue and purple too.', '"Wow, so pretty!" says Bunny.'],
+    story: [{ en: "Bunny paints a rainbow.", emoji: "🐰🎨🌈" }, { en: "Red, orange, yellow, green.", emoji: "🔴🟠🟡🟢" }, { en: "Blue and purple too.", emoji: "🔵🟣" }, { en: "\"Wow, so pretty!\" says Bunny.", emoji: "🐰😍🌈" }],
+    storyQ: { en: 'What does Bunny paint?', zh: '小兔子画了什么？', answerEn: 'rainbow', options: [{ en: 'rainbow', emoji: '🌈' }, { en: 'ball', emoji: '⚽' }, { en: 'hat', emoji: '🧢' }] },
     storyZh: '小兔子画了一道彩虹，认识各种颜色。',
     tpr: [{ en: 'Touch something red.', zh: '摸一摸红色的东西' },
       { en: 'Point to blue.', zh: '指一指蓝色' },
@@ -63,8 +67,8 @@ export const UNITS: Unit[] = [
     frame: 'I see ___ apples.',
     chant: ['One, two, three, four, five,', 'Six, seven, eight, nine, ten!',
       'Count with me, clap, clap, clap!', 'Numbers are fun, again, again!'],
-    story: ['Bunny has three apples.', 'One, two, three!',
-      'Bird has five seeds.', 'One, two, three, four, five!'],
+    story: [{ en: "Bunny has three apples.", emoji: "🐰🍎🍎🍎" }, { en: "One, two, three!", emoji: "1️⃣2️⃣3️⃣" }, { en: "Bird has five seeds.", emoji: "🐦🌰🌰🌰🌰🌰" }, { en: "One, two, three, four, five!", emoji: "1️⃣2️⃣3️⃣4️⃣5️⃣" }],
+    storyQ: { en: 'How many apples?', zh: '有几个苹果？', answerEn: 'three', options: [{ en: 'three', emoji: '3️⃣' }, { en: 'five', emoji: '5️⃣' }, { en: 'ten', emoji: '🔟' }] },
     storyZh: '小兔子数苹果，小鸟数种子。',
     tpr: [{ en: 'Clap three times.', zh: '拍手 3 下' }, { en: 'Jump five times.', zh: '跳 5 下' },
       { en: 'Show me ten fingers.', zh: '伸出十根手指' }],
@@ -80,8 +84,8 @@ export const UNITS: Unit[] = [
     frame: 'Touch your ___.',
     chant: ['Touch your head, touch your nose,', 'Touch your ears and touch your toes!',
       'Shake your hands, stamp your feet,', 'Wiggle, wiggle, what a treat!'],
-    story: ['Bunny wakes up.', 'Touch your head. Touch your nose.',
-      'Shake your hands. Stamp your feet.', '"I am ready!" says Bunny.'],
+    story: [{ en: "Bunny wakes up.", emoji: "🐰🌅" }, { en: "Touch your head. Touch your nose.", emoji: "🙆👃" }, { en: "Shake your hands. Stamp your feet.", emoji: "👐🦶" }, { en: "\"I am ready!\" says Bunny.", emoji: "🐰🎒" }],
+    storyQ: { en: 'Touch your nose! Which one?', zh: '摸摸鼻子，是哪个？', answerEn: 'nose', options: [{ en: 'nose', emoji: '👃' }, { en: 'ear', emoji: '👂' }, { en: 'foot', emoji: '🦶' }] },
     storyZh: '小兔子起床活动身体，准备出门。',
     tpr: [{ en: 'Touch your head.', zh: '摸摸头' }, { en: 'Touch your nose.', zh: '摸摸鼻子' },
       { en: 'Shake your hands.', zh: '摇摇手' }, { en: 'Stamp your feet.', zh: '跺跺脚' },
@@ -91,19 +95,19 @@ export const UNITS: Unit[] = [
   {
     id: 'family', titleZh: '家人', titleEn: 'My Family', emoji: '🏠', color: '#f4a261',
     goalZh: '能说出家人称呼，表达喜欢。',
-    words: [w('family','mummy','妈妈','👩'), w('family','daddy','爸爸','👨'),
+    words: [{ id: 'family.mummy', en: 'mommy', zh: '妈妈', emoji: '👩' } /* id kept for saved progress */, w('family','daddy','爸爸','👨'),
       w('family','grandma','奶奶/外婆','👵'), w('family','grandpa','爷爷/外公','👴'),
       w('family','sister','姐妹','👧'), w('family','brother','兄弟','👦'),
       w('family','baby','宝宝','👶')],
     frame: 'I love ___.',
-    chant: ['Mummy, daddy, I love you!', 'Grandma, grandpa, I love you!',
+    chant: ['Mommy, daddy, I love you!', 'Grandma, grandpa, I love you!',
       'Sister, brother, baby too,', 'Family, family, I love you!'],
-    story: ['Bunny is at home.', '"Hello, Mummy! Hello, Daddy!"',
-      'Grandma gives Bunny a hug.', '"I love my family!"'],
+    story: [{ en: "Bunny is at home.", emoji: "🐰🏠" }, { en: "\"Hello, Mommy! Hello, Daddy!\"", emoji: "👩👨👋" }, { en: "Grandma gives Bunny a hug.", emoji: "👵🤗🐰" }, { en: "\"I love my family!\"", emoji: "🐰❤️🏠" }],
+    storyQ: { en: 'Who gives Bunny a hug?', zh: '谁抱了小兔子？', answerEn: 'grandma', options: [{ en: 'grandma', emoji: '👵' }, { en: 'baby', emoji: '👶' }, { en: 'brother', emoji: '👦' }] },
     storyZh: '小兔子在家和家人拥抱。',
-    tpr: [{ en: 'Give a big hug.', zh: '来个大拥抱' }, { en: 'Wave to Mummy.', zh: '向妈妈挥手' },
+    tpr: [{ en: 'Give a big hug.', zh: '来个大拥抱' }, { en: 'Wave to Mommy.', zh: '向妈妈挥手' },
       { en: 'Blow a kiss.', zh: '飞吻一个' }],
-    parentTipZh: '看全家福时指认：This is Mummy. I love Mummy.',
+    parentTipZh: '看全家福时指认：This is Mommy. I love Mommy.',
   },
   {
     id: 'animals', titleZh: '动物', titleEn: 'Animals', emoji: '🐰', color: '#90e0a8',
@@ -115,8 +119,8 @@ export const UNITS: Unit[] = [
     frame: "What's this? It's a ___.",
     chant: ['Rabbit, rabbit, hop, hop, hop!', 'Cat and dog, bird and fish,',
       'Duck says quack, elephant is big!', 'Animals, animals, I love you!'],
-    story: ['Bunny goes to the farm.', 'A cat, a dog, a duck!',
-      '"Quack, quack!" says the duck.', 'Bunny laughs and hops.'],
+    story: [{ en: "Bunny goes to the farm.", emoji: "🐰🚜" }, { en: "A cat, a dog, a duck!", emoji: "🐱🐶🦆" }, { en: "\"Quack, quack!\" says the duck.", emoji: "🦆💬" }, { en: "Bunny laughs and hops.", emoji: "🐰😂" }],
+    storyQ: { en: 'Who says quack, quack?', zh: '谁在嘎嘎叫？', answerEn: 'duck', options: [{ en: 'duck', emoji: '🦆' }, { en: 'cat', emoji: '🐱' }, { en: 'dog', emoji: '🐶' }] },
     storyZh: '小兔子去农场，遇见猫、狗和鸭子。',
     tpr: [{ en: 'Hop like a rabbit.', zh: '像兔子一样跳' }, { en: 'Swim like a fish.', zh: '像鱼一样游' },
       { en: 'Fly like a bird.', zh: '像鸟一样飞' }, { en: 'Walk like a duck.', zh: '像鸭子一样走' }],
@@ -132,8 +136,8 @@ export const UNITS: Unit[] = [
     frame: 'I like ___.',
     chant: ['Apple, banana, yummy, yummy!', 'Milk and bread, in my tummy!',
       'Egg and rice, strawberry sweet,', 'I like, I like, time to eat!'],
-    story: ['Bunny is hungry.', '"I like apples. I like milk."',
-      'Yum, yum, yum!', '"Thank you!" says Bunny.'],
+    story: [{ en: "Bunny is hungry.", emoji: "🐰😋" }, { en: "\"I like apples. I like milk.\"", emoji: "🍎🥛" }, { en: "Yum, yum, yum!", emoji: "😋😋😋" }, { en: "\"Thank you!\" says Bunny.", emoji: "🐰🙏" }],
+    storyQ: { en: 'What does Bunny like?', zh: '小兔子喜欢吃什么？', answerEn: 'apple', options: [{ en: 'apple', emoji: '🍎' }, { en: 'egg', emoji: '🥚' }, { en: 'bread', emoji: '🍞' }] },
     storyZh: '小兔子饿了，吃苹果喝牛奶，说谢谢。',
     tpr: [{ en: 'Pretend to eat an apple.', zh: '假装吃苹果' },
       { en: 'Pretend to drink milk.', zh: '假装喝牛奶' },
@@ -150,8 +154,8 @@ export const UNITS: Unit[] = [
     frame: 'This is my ___.',
     chant: ['Ball and doll, car and book,', 'Hat and shoes, take a look!',
       'This is mine, that is yours,', 'Play together, more and more!'],
-    story: ['Bunny has a red ball.', '"This is my ball."',
-      'Bird has a blue hat.', '"This is my hat." They play together.'],
+    story: [{ en: "Bunny has a red ball.", emoji: "🐰🔴⚽" }, { en: "\"This is my ball.\"", emoji: "⚽🐰" }, { en: "Bird has a blue hat.", emoji: "🐦🔵🧢" }, { en: "\"This is my hat.\" They play together.", emoji: "🐰🐦🎈" }],
+    storyQ: { en: "What is Bunny's?", zh: '哪个是小兔子的？', answerEn: 'ball', options: [{ en: 'ball', emoji: '⚽' }, { en: 'hat', emoji: '🧢' }, { en: 'book', emoji: '📖' }] },
     storyZh: '小兔子有红球，小鸟有蓝帽子，一起玩。',
     tpr: [{ en: 'Bounce the ball.', zh: '拍拍球' }, { en: 'Put on your hat.', zh: '戴上帽子' },
       { en: 'Drive the car. Beep beep!', zh: '开小汽车，嘀嘀' }],
@@ -167,8 +171,8 @@ export const UNITS: Unit[] = [
     frame: '___ please!',
     chant: ['Stand up, sit down, jump, jump, jump!', 'Run, run, run, and stop!',
       'Listen, listen, look at me,', 'Do it, do it, one, two, three!'],
-    story: ['Teacher Bunny says, "Stand up!"', 'All the animals stand up.',
-      '"Jump! Run! Stop!"', '"Great job!" says Teacher Bunny.'],
+    story: [{ en: "Teacher Bunny says, \"Stand up!\"", emoji: "👩‍🏫🐰🧍" }, { en: "All the animals stand up.", emoji: "🐱🐶🦆🧍" }, { en: "\"Jump! Run! Stop!\"", emoji: "🦘🏃✋" }, { en: "\"Great job!\" says Teacher Bunny.", emoji: "⭐🎉" }],
+    storyQ: { en: 'Teacher says: Jump! Which one?', zh: '老师说跳，是哪个？', answerEn: 'jump', options: [{ en: 'jump', emoji: '🦘' }, { en: 'sit', emoji: '🪑' }, { en: 'sleep', emoji: '😴' }] },
     storyZh: '兔子老师发指令，小动物们一起做动作。',
     tpr: [{ en: 'Stand up.', zh: '站起来' }, { en: 'Sit down.', zh: '坐下' },
       { en: 'Jump!', zh: '跳' }, { en: 'Run!', zh: '跑' }, { en: 'Stop!', zh: '停' },
@@ -200,7 +204,7 @@ export const PHONICS_GROUPS: { id: string; titleZh: string; sounds: PhonicsSound
       { id: 'ph.e', letter: 'e', sound: 'e', word: 'egg', emoji: '🥚', actionZh: '短促的 e' },
       { id: 'ph.h', letter: 'h', sound: 'h', word: 'hat', emoji: '🧢', actionZh: '哈气 h h h' },
       { id: 'ph.r', letter: 'r', sound: 'rrr', word: 'rabbit', emoji: '🐰', actionZh: '小狗低吼 rrr' },
-      { id: 'ph.m', letter: 'm', sound: 'mmm', word: 'mummy', emoji: '👩', actionZh: '吃到好吃的 mmm' },
+      { id: 'ph.m', letter: 'm', sound: 'mmm', word: 'mommy', emoji: '👩', actionZh: '吃到好吃的 mmm' },
       { id: 'ph.d', letter: 'd', sound: 'd', word: 'dog', emoji: '🐶', actionZh: '敲门 d d d' },
     ],
     blends: ['cat', 'red', 'hen', 'map', 'bed', 'sit'],
@@ -230,3 +234,25 @@ export const AWARENESS_GAMES = [
 
 export const ALL_WORDS: Word[] = UNITS.flatMap(u => u.words);
 export const wordById = (id: string) => ALL_WORDS.find(x => x.id === id);
+
+// ---- Helpers ----
+/** a / an by sound (an elephant, an apple, an egg; a cat). */
+export const articleFor = (word: string) =>
+  /^[aeiou]/i.test(word.trim()) ? 'an' : 'a';
+/** Fill a sentence frame, fixing "a ___" -> "an elephant" automatically. */
+export function fillFrame(frame: string, wordEn: string): string {
+  return frame
+    .replace(/\ba\s+___/i, `${articleFor(wordEn)} ${wordEn}`)
+    .replace('___', wordEn);
+}
+/** Split a unit into small lessons of 3-4 new words (mainstream pacing). */
+export function subLessons(unit: Unit): Word[][] {
+  const words = unit.words;
+  if (words.length <= 4) return [words];
+  const parts = Math.ceil(words.length / 4);
+  const size = Math.ceil(words.length / parts);
+  return Array.from({ length: parts }, (_, i) => words.slice(i * size, (i + 1) * size))
+    .filter(g => g.length > 0);
+}
+export const storyPages = (unit: Unit): { en: string; emoji: string }[] =>
+  unit.story.map(l => typeof l === 'string' ? { en: l, emoji: unit.emoji } : l);

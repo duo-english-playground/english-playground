@@ -22,6 +22,11 @@ export type ProgressData = {
   items: Record<string, ItemProgress>;
   lessonsDone: Record<string, number>; // unitId -> last completed epoch ms
   gameStats: { played: number; firstTryCorrect: number };
+  // Optional, additive (old saves may not have them):
+  stickers?: string[];            // unitIds whose sticker was collected
+  badges?: string[];              // milestone badge ids
+  studyDates?: string[];          // local YYYY-MM-DD days studied
+  lessonCompletions?: Record<string, number>; // lessonKey -> times completed
   updatedAt: number;
   [k: string]: unknown;
 };
@@ -29,7 +34,9 @@ export type ProgressData = {
 export const SCHEMA_VERSION = 1;
 export const emptyProgress = (): ProgressData => ({
   schemaVersion: SCHEMA_VERSION, stars: 0, items: {}, lessonsDone: {},
-  gameStats: { played: 0, firstTryCorrect: 0 }, updatedAt: Date.now(),
+  gameStats: { played: 0, firstTryCorrect: 0 },
+  stickers: [], badges: [], studyDates: [], lessonCompletions: {},
+  updatedAt: Date.now(),
 });
 
 const DAY = 86400000;
@@ -70,6 +77,34 @@ export function dueReviews(data: ProgressData, limit = 6): ItemProgress[] {
     .sort((a, b) => a.nextReviewAt - b.nextReviewAt).slice(0, limit);
 }
 
+/** Review quiz outcome: correct pushes the next review out, wrong = tomorrow. */
+export function reviewItem(data: ProgressData, id: string, correct: boolean): ProgressData {
+  const next = touchItem(data, id, correct ? { listenCorrect: 1 } : { listenWrong: 1 });
+  const item = next.items[id];
+  const delay = correct
+    ? (item.state === 'mastered' ? 7 * DAY : item.state === 'familiar' ? 3 * DAY : DAY)
+    : DAY;
+  return { ...next, items: { ...next.items, [id]: { ...item, nextReviewAt: Date.now() + delay } } };
+}
+
+export const todayKey = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** Record a study day (for streaks); keeps the last 400 days. */
+export function markStudyToday(data: ProgressData): ProgressData {
+  const t = todayKey();
+  const dates = data.studyDates ?? [];
+  if (dates.includes(t)) return data;
+  return { ...data, studyDates: [...dates, t].sort().slice(-400), updatedAt: Date.now() };
+}
+export function streakDays(data: ProgressData): number {
+  const set = new Set(data.studyDates ?? []);
+  let streak = 0; const d = new Date();
+  if (!set.has(todayKey(d))) d.setDate(d.getDate() - 1); // streak survives until end of today
+  while (set.has(todayKey(d))) { streak++; d.setDate(d.getDate() - 1); }
+  return streak;
+}
+const union = (a?: string[], b?: string[]) => Array.from(new Set([...(a ?? []), ...(b ?? [])]));
+
 // Merge rule (multi-device): union of learned items, max for stars/counts,
 // per-item fields take max counters, latest updatedAt wins for state/times.
 export function mergeProgress(a: ProgressData, b: ProgressData): ProgressData {
@@ -103,6 +138,12 @@ export function mergeProgress(a: ProgressData, b: ProgressData): ProgressData {
       played: Math.max(a.gameStats?.played ?? 0, b.gameStats?.played ?? 0),
       firstTryCorrect: Math.max(a.gameStats?.firstTryCorrect ?? 0, b.gameStats?.firstTryCorrect ?? 0),
     },
+    stickers: union(a.stickers, b.stickers),
+    badges: union(a.badges, b.badges),
+    studyDates: union(a.studyDates, b.studyDates).sort().slice(-400),
+    lessonCompletions: Object.fromEntries(
+      union(Object.keys(a.lessonCompletions ?? {}), Object.keys(b.lessonCompletions ?? {}))
+        .map(k => [k, Math.max(a.lessonCompletions?.[k] ?? 0, b.lessonCompletions?.[k] ?? 0)])),
     updatedAt: Math.max(a.updatedAt ?? 0, b.updatedAt ?? 0),
   };
 }
@@ -116,6 +157,8 @@ export function normalizeProgress(raw: unknown): ProgressData {
     ...emptyProgress(), ...rest,
     items: r.items ?? {}, lessonsDone: r.lessonsDone ?? {},
     gameStats: Object.assign({ played: 0, firstTryCorrect: 0 }, r.gameStats ?? {}),
+    stickers: r.stickers ?? [], badges: r.badges ?? [],
+    studyDates: r.studyDates ?? [], lessonCompletions: r.lessonCompletions ?? {},
     schemaVersion: Math.max(r.schemaVersion ?? 1, SCHEMA_VERSION),
   };
 }
