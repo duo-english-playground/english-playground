@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
+import { songById } from '@/lib/songs';
 
 // Server-side TTS proxy — mobile browsers often have no English voice pack,
 // so speechSynthesis is silent. Voice chain, best first:
@@ -18,13 +19,13 @@ const HEADERS = {
   // which served the same audio for every word. Vary on the text param
   // and keep shared caching off; browsers may still cache per-URL.
   'Cache-Control': 'private, max-age=86400',
-  'Netlify-Vary': 'query=text|mode|line',
+  'Netlify-Vary': 'query=text|mode|line|song',
   'CDN-Cache-Control': 'no-store',
 };
 
 function mp3(buf: Buffer, type = 'audio/mpeg') {
   return new NextResponse(new Uint8Array(buf), {
-    headers: { 'Content-Type': type, 'Cache-Control': HEADERS['Cache-Control'], 'Netlify-Vary': 'query=text|mode|line', 'CDN-Cache-Control': 'no-store', 'Content-Length': String(buf.byteLength) },
+    headers: { 'Content-Type': type, 'Cache-Control': HEADERS['Cache-Control'], 'Netlify-Vary': 'query=text|mode|line|song', 'CDN-Cache-Control': 'no-store', 'Content-Length': String(buf.byteLength) },
   });
 }
 
@@ -106,33 +107,34 @@ const MELODIES: number[][] = [
   [7, 9, 7, 4, 2, 4, 2, 0],   // sol la sol mi re mi re do
 ];
 
-function singSsml(text: string, line: number): string {
-  const melody = MELODIES[((line % MELODIES.length) + MELODIES.length) % MELODIES.length];
+function singSsml(text: string, line: number, songNotes?: number[]): string {
+  const melody = songNotes && songNotes.length ? songNotes : MELODIES[((line % MELODIES.length) + MELODIES.length) % MELODIES.length];
   const tokens = text.split(/(\s+)/).filter(t => t.length > 0);
   let wi = 0;
   const words = tokens.filter(t => !/^\s+$/.test(t));
   return tokens.map(tok => {
     if (/^\s+$/.test(tok)) return ' ';
     const isLast = wi === words.length - 1;
-    let st = melody[wi % melody.length];
-    if (isLast && line % MELODIES.length === MELODIES.length - 1) st = 0;
+    let st = melody[Math.min(melody.length - 1, Math.floor(wi * melody.length / Math.max(1, words.length)))];
+    if (isLast && !songNotes && line % MELODIES.length === MELODIES.length - 1) st = 0;
+    if (isLast && songNotes) st = melody[melody.length - 1];
     wi++;
     const pitch = st >= 0 ? `+${st}st` : `${st}st`;
     return `<prosody pitch="${pitch}" rate="0.72">${xmlEscape(tok)}</prosody>`;
   }).join('');
 }
 
-async function edgeSing(text: string, line: number): Promise<Buffer | null> {
+async function edgeSing(text: string, line: number, songNotes?: number[]): Promise<Buffer | null> {
   // 1. Nested per-word prosody in one synthesis (smoothest).
-  const nested = await edgeSynth(singSsml(text, line), 0.8);
+  const nested = await edgeSynth(singSsml(text, line, songNotes), 0.8);
   if (nested) return nested;
   // 2. Fallback: synthesize phrase chunks at melody pitches and concat the
   // mp3 frames (players handle concatenated mp3 fine).
-  const melody = MELODIES[((line % MELODIES.length) + MELODIES.length) % MELODIES.length];
+  const melody = songNotes && songNotes.length ? songNotes : MELODIES[((line % MELODIES.length) + MELODIES.length) % MELODIES.length];
   const chunks = text.split(/(?<=[,!?])\s+|,\s+/).map(s => s.trim()).filter(Boolean);
   const parts: Buffer[] = [];
   for (let i = 0; i < chunks.length; i++) {
-    const st = melody[(i * 2) % melody.length];
+    const st = melody[Math.min(melody.length - 1, Math.floor(i * melody.length / Math.max(1, chunks.length)))];
     const buf = await edgeSynth(xmlEscape(chunks[i]), 0.72, st >= 0 ? `+${st}st` : `${st}st`);
     if (!buf) return null;
     parts.push(buf);
@@ -162,6 +164,8 @@ export async function GET(req: NextRequest) {
   const lang = (req.nextUrl.searchParams.get('lang') ?? 'en').trim() || 'en';
   const sing = req.nextUrl.searchParams.get('mode') === 'sing';
   const line = Math.max(0, Math.min(15, parseInt(req.nextUrl.searchParams.get('line') ?? '0', 10) || 0));
+  const song = songById(req.nextUrl.searchParams.get('song'));
+  const songNotes = song?.lines[line]?.notes;
   if (!text) return NextResponse.json({ error: 'text required' }, { status: 400 });
   if (text.length > 200) return NextResponse.json({ error: 'text too long' }, { status: 400 });
   if (!/^[a-zA-Z-]{2,10}$/.test(lang)) return NextResponse.json({ error: 'bad lang' }, { status: 400 });
@@ -173,7 +177,7 @@ export async function GET(req: NextRequest) {
     if (human) return mp3(human.buf, human.type);
   }
   // 2. Edge neural voice (singing contour in sing mode).
-  const edge = sing ? await edgeSing(text, line) : await edgeNeural(text);
+  const edge = sing ? await edgeSing(text, line, songNotes) : await edgeNeural(text);
   if (edge) return mp3(edge);
   // 3. Google Translate TTS.
   const google = await googleTts(text, lang);
