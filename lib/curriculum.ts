@@ -21,12 +21,13 @@ export type Unit = {
   storyZh: string;
   tpr: { en: string; zh: string }[];
   parentTipZh: string;
+  qa?: { q: string; a: string }[]; // question-answer turn-taking (Starters)
 };
 
 const w = (unit: string, en: string, zh: string, emoji: string, action?: string): Word =>
   ({ id: `${unit}.${en.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, en, zh, emoji, action });
 
-export const UNITS: Unit[] = [
+const BASE_UNITS: Unit[] = [
   {
     id: 'hello', titleZh: '打招呼', titleEn: 'Hello!', emoji: '👋', color: '#ff8fab',
     goalZh: '能听懂问候，愿意挥手说 Hello，并说出名字和心情。',
@@ -276,6 +277,115 @@ export const UNITS: Unit[] = [
     parentTipZh:'角色扮演时问 What do you want to be? 孩子答职业词即可。' },
 ];
 
+
+// ---- Starters expansion: every unit 12-16 words, +home/sport/places ----
+// Cambridge Young Learners Starters topic coverage (animals/body/clothes/
+// colors/family/food/home/numbers/places/school/sport/toys/transport/
+// weather...). Old word ids are untouched; new words append, so saved
+// progress and lesson keys stay compatible (sub-lessons just grow).
+const EXTRA_WORDS: Record<string, Word[]> = {
+  hello: [w('hello','hungry','饿了','😋','摸摸肚子'),w('hello','thirsty','渴了','🥤','假装喝水'),w('hello','tired','累了','🥱','打哈欠'),w('hello','angry','生气','😠','叉腰'),w('hello','scared','害怕','😨','捂眼睛'),w('hello','funny','好笑','🤣','哈哈笑')],
+  colors: [w('colors','black','黑色','⚫'),w('colors','white','白色','⚪'),w('colors','brown','棕色','🟤'),w('colors','grey','灰色','🩶'),w('colors','gold','金色','🌟'),w('colors','silver','银色','🪙')],
+  numbers: ['eleven|十一|11','twelve|十二|12','thirteen|十三|13','fourteen|十四|14','fifteen|十五|15','sixteen|十六|16']
+    .map(x=>{const [en,zh,n]=x.split('|');return w('numbers',en,zh,n,`数到 ${n}`);}),
+  body: [w('body','mouth','嘴巴','👄','张张嘴'),w('body','teeth','牙齿','🦷','露牙齿笑'),w('body','hair','头发','💇','摸摸头发'),w('body','face','脸','😀','摸摸脸'),w('body','arms','胳膊','💪','举起胳膊'),w('body','legs','腿','🦵','抬抬腿'),w('body','shoulders','肩膀','🤷','耸耸肩'),w('body','knees','膝盖','🦿','摸摸膝盖'),w('body','toes','脚趾','👣','动动脚趾')],
+  family: [w('family','aunt','阿姨/姑姑','👩‍🦰'),w('family','uncle','叔叔/舅舅','👨‍🦱'),w('family','cousin','表兄妹','🧑'),w('family','grandmother','奶奶/外婆','👵🏻'),w('family','grandfather','爷爷/外公','👴🏻')],
+  animals: [w('animals','cow','奶牛','🐄','学牛叫'),w('animals','pig','猪','🐷','学猪叫'),w('animals','sheep','绵羊','🐑','学羊叫'),w('animals','horse','马','🐴','骑马跑'),w('animals','monkey','猴子','🐵','抓耳挠腮'),w('animals','lion','狮子','🦁','大吼一声'),w('animals','tiger','老虎','🐯','亮爪子'),w('animals','bear','熊','🐻','张开大爪'),w('animals','frog','青蛙','🐸','蹦蹦跳')],
+  food: [w('food','orange','橙子','🍊'),w('food','pear','梨','🍐'),w('food','grapes','葡萄','🍇'),w('food','cake','蛋糕','🍰'),w('food','cheese','奶酪','🧀'),w('food','water','水','💧'),w('food','juice','果汁','🧃')],
+  toys: [w('toys','kite','风筝','🪁'),w('toys','teddy bear','泰迪熊','🧸'),w('toys','shirt','衬衫','👕'),w('toys','coat','外套','🧥'),w('toys','socks','袜子','🧦'),w('toys','skirt','裙子','🥻')],
+  commands: [w('commands','walk','走','🚶','慢慢走'),w('commands','swim','游泳','🏊','划划手'),w('commands','dance','跳舞','💃','扭扭身体'),w('commands','sing','唱歌','🎤','假装唱歌'),w('commands','clap','拍手','👏','拍拍手'),w('commands','draw','画画','🎨','假装画画'),w('commands','read','读书','📖','翻翻书'),w('commands','write','写字','✍️','假装写字')],
+  weather: [w('weather','sun','太阳','🌞','抬头看'),w('weather','rain','雨','🌦️','接雨滴'),w('weather','snow','雪','❄️','接雪花'),w('weather','wind','风','🌬️','吹一吹'),w('weather','cloud','云','🌥️','指指云'),w('weather','storm','暴风雨','⛈️','捂耳朵')],
+  school: [w('school','pen','钢笔','🖊️','假装写字'),w('school','ruler','尺子','📏','比一比长短'),w('school','rubber','橡皮','🧽','擦一擦'),w('school','glue','胶水','🧴','粘一粘'),w('school','scissors','剪刀','✂️','咔嚓咔嚓'),w('school','classroom','教室','🧑‍🏫','指指教室'),w('school','board','黑板','🖥️','指指黑板')],
+  transport: [w('transport','ship','大船','🚢','摇摇晃晃'),w('transport','helicopter','直升机','🚁','转圈飞'),w('transport','motorbike','摩托车','🏍️','握把手'),w('transport','scooter','滑板车','🛴','蹬一蹬'),w('transport','van','面包车','🚐','转方向盘'),w('transport','lorry','大卡车','🚛','大声嘀嘀')],
+  opposites: [w('opposites','fast','快','🐆','快速跑'),w('opposites','slow','慢','🐢','慢慢走'),w('opposites','long','长','🐍','拉长手臂'),w('opposites','short','短','🐛','缩起来'),w('opposites','old','旧/老','👴','弯腰走'),w('opposites','new','新','✨','眼睛发亮'),w('opposites','young','年轻','🧒','蹦蹦跳')],
+  routine: [w('routine','breakfast','早餐','🥣'),w('routine','lunch','午餐','🍱'),w('routine','dinner','晚餐','🍲'),w('routine','bath','洗澡','🛁','搓泡泡'),w('routine','bed','床','🛌','躺下'),w('routine','story time','故事时间','📚','翻翻书')],
+  magic: [w('magic','welcome','欢迎','🎉','张开手欢迎'),w('magic','good afternoon','下午好','🌤️','挥挥手'),w('magic','good evening','晚上好','🌆','挥挥手'),w('magic','see you','再见','👋','挥手再见'),w('magic','well done','做得好','🏆','竖大拇指'),w('magic','good luck','祝你好运','🍀','双手合十')],
+  shapes: [w('shapes','oval','椭圆形','🥚','画椭圆'),w('shapes','line','线条','➖','画直线'),w('shapes','dot','圆点','🔴','点一点'),w('shapes','cross','十字','➕','画十字'),w('shapes','arrow','箭头','➡️','指方向')],
+  seasons: [w('seasons','tree','树','🌳','张开手臂'),w('seasons','grass','草','🌱','摸摸草'),w('seasons','rain','雨','🌧️','接雨滴'),w('seasons','sun','太阳','🌞','抬头看'),w('seasons','beach','海滩','🌊','挖沙子'),w('seasons','snowman','雪人','☃️','堆雪人')],
+  jobs: [w('jobs','teacher','老师','👩‍🏫','挥挥手'),w('jobs','nurse','护士','👩‍⚕️','假装量体温'),w('jobs','vet','兽医','🐾','摸摸小狗'),w('jobs','postman','邮递员','📮','送信'),w('jobs','baker','面包师','🥖','揉面团'),w('jobs','artist','画家','🎨','假装画画')],
+};
+// Two extra picture-book pages per unit (stories go 4 -> 6 pages).
+const STORY_EXTRA: Record<string, StoryLine[]> = {
+  hello:[{en:'"Are you happy?" asks Bunny.',emoji:'🐰😊'},{en:'"Yes! I am happy!"',emoji:'🐦🎉'}],
+  colors:[{en:'Pink flowers, white clouds.',emoji:'🌸☁️'},{en:'Bunny loves every color.',emoji:'🐰🌈❤️'}],
+  numbers:[{en:'Bird counts to ten.',emoji:'🐦🔟'},{en:'"Great counting!" says Bunny.',emoji:'🐰⭐'}],
+  body:[{en:'Touch your shoulders and knees.',emoji:'🤷🦿'},{en:'Wiggle your toes!',emoji:'🦶🎵'}],
+  family:[{en:'Aunt and Uncle come to play.',emoji:'👩‍🦰👨‍🦱🎈'},{en:'Everyone laughs together.',emoji:'🏠😂❤️'}],
+  animals:[{en:'A cow says moo, moo!',emoji:'🐄💬'},{en:'A frog jumps, jump, jump!',emoji:'🐸🦘'}],
+  food:[{en:'Bunny drinks some juice.',emoji:'🐰🧃'},{en:'"Yummy cake!" says Bunny.',emoji:'🍰😋'}],
+  toys:[{en:'Bunny flies a kite.',emoji:'🐰🪁'},{en:'Up, up in the sky!',emoji:'🪁☁️☀️'}],
+  commands:[{en:'"Dance and sing!" says Teacher.',emoji:'💃🎤'},{en:'All the animals dance.',emoji:'🐱🐶🦆🎵'}],
+  weather:[{en:'The wind blows, whoo, whoo!',emoji:'💨🍃'},{en:'Bunny holds on tight.',emoji:'🐰🧢'}],
+  school:[{en:'Bunny writes with a pencil.',emoji:'🐰✏️'},{en:'Teacher says, "Well done!"',emoji:'👩‍🏫⭐'}],
+  transport:[{en:'A boat sails on the sea.',emoji:'⛵🌊'},{en:'Bunny waves bye-bye.',emoji:'🐰👋'}],
+  opposites:[{en:'The turtle is slow.',emoji:'🐢🐢'},{en:'The rabbit is fast!',emoji:'🐰💨'}],
+  routine:[{en:'Bunny has a bath. Splash!',emoji:'🛁💦'},{en:'Story time, then sleep.',emoji:'📚🛏️🌙'}],
+  magic:[{en:'"Good morning!" says Bunny.',emoji:'🌞🐰'},{en:'"Welcome!" says Teacher.',emoji:'👩‍🏫🎉'}],
+  shapes:[{en:'The moon is a circle.',emoji:'🌕⭕'},{en:'Stars shine in the sky.',emoji:'⭐⭐🌙'}],
+  seasons:[{en:'Bunny plays on the beach.',emoji:'🏖️🐰'},{en:'Splash, splash in summer!',emoji:'🌊😄'}],
+  jobs:[{en:'The vet helps a little dog.',emoji:'🐾🐶'},{en:'"Thank you, Vet!"',emoji:'🐰💐'}],
+};
+// Question-answer turn-taking per unit (Starters speaking: What's this?
+// Do you like...? Can you...? Where is...? How many...?).
+const QA: Record<string, { q: string; a: string }[]> = {
+  hello:[{q:"What's your name?",a:"I'm Mia."},{q:'Are you happy?',a:'Yes, I am happy!'}],
+  colors:[{q:'What color is it?',a:"It's red."},{q:'Do you like blue?',a:'Yes, I like blue.'}],
+  numbers:[{q:'How many apples?',a:'Three apples.'},{q:'Can you count to ten?',a:'One, two, three!'}],
+  body:[{q:'Where is your nose?',a:'Here it is!'},{q:'Can you touch your toes?',a:'Yes, I can!'}],
+  family:[{q:'Who is this?',a:'This is Mommy.'},{q:'Do you love your family?',a:'Yes, I love my family.'}],
+  animals:[{q:"What's this?",a:"It's a cat."},{q:'Can you hop like a rabbit?',a:'Yes, I can hop!'}],
+  food:[{q:'Do you like apples?',a:'Yes, I like apples.'},{q:'What do you want?',a:'I want some milk, please.'}],
+  toys:[{q:"What's this?",a:"It's a ball."},{q:'Is this your hat?',a:'Yes, this is my hat.'}],
+  commands:[{q:'Can you jump?',a:'Yes, I can jump!'},{q:'Can you swim?',a:'Yes, I can swim!'}],
+  weather:[{q:"What's the weather like today?",a:"It's sunny today."},{q:'Do you like rainy days?',a:'No, I like sunny days.'}],
+  school:[{q:"What's in your bag?",a:'I have a pencil.'},{q:'Where is your book?',a:'Here it is!'}],
+  transport:[{q:"What's this?",a:"It's a bus."},{q:'Where is the plane?',a:'In the sky!'}],
+  opposites:[{q:'Is the elephant big or small?',a:'The elephant is big.'},{q:'Where is the cat? In or out?',a:'The cat is in.'}],
+  routine:[{q:'Can you brush your teeth?',a:'Yes, I can!'},{q:'What do you do in the morning?',a:'I wake up and eat breakfast.'}],
+  magic:[{q:'What do you say?',a:'Please and thank you!'},{q:'How are you today?',a:"I'm happy, thank you!"}],
+  shapes:[{q:'What shape is it?',a:"It's a circle."},{q:'Where is the star?',a:'In the sky!'}],
+  seasons:[{q:'Do you like winter?',a:'Yes, I like snow!'},{q:'What season is it?',a:"It's spring."}],
+  jobs:[{q:'Who is this?',a:'This is a doctor.'},{q:'What do you want to be?',a:'I want to be a teacher.'}],
+  home:[{q:'Where is the bed?',a:'In the bedroom.'},{q:"What's this?",a:"It's a sofa."}],
+  sport:[{q:'Can you swim?',a:'Yes, I can swim!'},{q:'Do you like football?',a:'Yes, I like football.'}],
+  places:[{q:'Where do you want to go?',a:'I want to go to the park.'},{q:"What's this?",a:"It's a zoo."}],
+};
+const NEW_UNITS: Unit[] = [
+  { id:'home', level:1, titleZh:'家里', titleEn:'My Home', emoji:'🏡', color:'#ffe5d9',
+    goalZh:'认识房间和家具，能说东西在哪里。',
+    words:[w('home','kitchen','厨房','🍳'),w('home','bedroom','卧室','🛏️'),w('home','bathroom','浴室','🛁'),w('home','living room','客厅','📺'),w('home','garden','花园','🌻'),w('home','door','门','🚪','敲敲门'),w('home','window','窗户','🪟','推开窗'),w('home','bed','床','🛌'),w('home','table','桌子','🪑'),w('home','sofa','沙发','🛋️'),w('home','clock','时钟','🕐','滴答滴答'),w('home','lamp','台灯','💡','开灯关灯')],
+    frame:'Where is the ___?', chant:['Kitchen, bedroom, bathroom too,','Living room and garden,','Door and window, bed and sofa,','Home sweet home for you!'], song:SONGS.home,
+    story:[{en:'Bunny is at home.',emoji:'🐰🏡'},{en:'Mommy is in the kitchen.',emoji:'👩🍳'},{en:'Bunny reads on the sofa.',emoji:'🐰🛋️📖'},{en:'The clock says tick, tock.',emoji:'🕐🎵'},{en:'Bunny plays in the garden.',emoji:'🐰🌻🦋'},{en:'"I love my home!"',emoji:'🐰🏡❤️'}],
+    storyQ:{en:'Where is Mommy?',zh:'妈妈在哪里？',answerEn:'kitchen',options:[{en:'kitchen',emoji:'🍳'},{en:'garden',emoji:'🌻'},{en:'bathroom',emoji:'🛁'}]},
+    storyZh:'小兔子在家，妈妈在厨房，它在客厅看书、花园玩耍。',
+    tpr:[{en:'Open the door.',zh:'打开门'},{en:'Look out of the window.',zh:'看窗外'},{en:'Sit on the sofa.',zh:'坐在沙发上'}],
+    parentTipZh:'在家指认房间：Where is the kitchen? 让孩子带你去。' },
+  { id:'sport', level:1, titleZh:'运动', titleEn:'Sport', emoji:'⚽', color:'#d8f3dc',
+    goalZh:'认识运动项目，能说我会做什么运动。',
+    words:[w('sport','football','足球','⚽','踢一脚'),w('sport','basketball','篮球','🏀','拍拍球'),w('sport','tennis','网球','🎾','挥拍'),w('sport','swim','游泳','🏊','划划手'),w('sport','run','跑步','🏃','原地跑'),w('sport','jump','跳','🦘','跳一跳'),w('sport','dance','跳舞','💃','扭扭身体'),w('sport','skip','跳绳','🪢','跳绳'),w('sport','kick','踢','🦵','踢一脚'),w('sport','catch','接球','🧤','伸手接'),w('sport','throw','扔球','🤾','扔出去'),w('sport','ride','骑车','🚲','蹬蹬脚')],
+    frame:'I can ___.', chant:['Football, basketball, tennis too,','Swim and run and jump,','Dance and skip, kick and catch,','Sport is fun for you!'], song:SONGS.sport,
+    story:[{en:'Bunny plays football.',emoji:'🐰⚽'},{en:'Kick, kick, goal!',emoji:'⚽🥅🎉'},{en:'Bird can swim and dance.',emoji:'🐦🏊💃'},{en:'Cat can jump and catch.',emoji:'🐱🦘🧤'},{en:'Everyone runs and laughs.',emoji:'🏃😂'},{en:'"Sport is fun!"',emoji:'⭐🏆'}],
+    storyQ:{en:'What does Bunny play?',zh:'小兔子玩什么？',answerEn:'football',options:[{en:'football',emoji:'⚽'},{en:'tennis',emoji:'🎾'},{en:'basketball',emoji:'🏀'}]},
+    storyZh:'小兔子踢足球进球啦，大家一起运动。',
+    tpr:[{en:'Kick the ball.',zh:'踢球'},{en:'Jump up high!',zh:'高高跳'},{en:'Pretend to swim.',zh:'假装游泳'}],
+    parentTipZh:'运动时问 Can you jump? 孩子边做边答 Yes, I can!' },
+  { id:'places', level:1, titleZh:'地点', titleEn:'Places', emoji:'🏙️', color:'#caf0f8',
+    goalZh:'认识常见地点，能说想去哪里。',
+    words:[w('places','park','公园','🌳'),w('places','zoo','动物园','🦁'),w('places','beach','海滩','🏖️'),w('places','farm','农场','🚜'),w('places','shop','商店','🏪'),w('places','library','图书馆','📚'),w('places','hospital','医院','🏥'),w('places','station','车站','🚉'),w('places','playground','游乐场','🛝'),w('places','market','市场','🧺'),w('places','pool','泳池','🏊'),w('places','school','学校','🏫')],
+    frame:'I go to the ___.', chant:['Park and zoo and beach,','Farm and shop and library,','Hospital, station, playground,','Places, places, come with me!'], song:SONGS.places,
+    story:[{en:'Bunny goes to the park.',emoji:'🐰🌳'},{en:'Then Bunny goes to the zoo.',emoji:'🦁🐘🦒'},{en:'The lion says roar!',emoji:'🦁💬'},{en:'Bunny swims in the pool.',emoji:'🐰🏊'},{en:'Mommy buys apples at the market.',emoji:'👩🍎🧺'},{en:'"What a fun day!"',emoji:'🐰🎉'}],
+    storyQ:{en:'Where does Bunny swim?',zh:'小兔子在哪里游泳？',answerEn:'pool',options:[{en:'pool',emoji:'🏊'},{en:'park',emoji:'🌳'},{en:'zoo',emoji:'🦁'}]},
+    storyZh:'小兔子去公园、动物园和泳池，度过开心的一天。',
+    tpr:[{en:'Pretend to swim in the pool.',zh:'假装在泳池游泳'},{en:'Roar like a lion at the zoo.',zh:'像动物园的狮子一样吼'},{en:'Slide at the playground.',zh:'在游乐场滑滑梯'}],
+    parentTipZh:'出门前问 Where do you want to go? 孩子说地点词即可。' },
+];
+export const UNITS: Unit[] = [...BASE_UNITS, ...NEW_UNITS].map(u => ({
+  ...u,
+  words: [...u.words, ...(EXTRA_WORDS[u.id] ?? [])],
+  story: [...u.story, ...(STORY_EXTRA[u.id] ?? [])],
+  qa: QA[u.id] ?? u.qa,
+}));
+
 // ---- Phonics line: phonological awareness first, then letter sounds ----
 export type PhonicsSound = { id: string; letter: string; sound: string; word: string; emoji: string; actionZh: string };
 export const PHONICS_GROUPS: { id: string; titleZh: string; sounds: PhonicsSound[]; blends: string[] }[] = [
@@ -315,6 +425,55 @@ export const PHONICS_GROUPS: { id: string; titleZh: string; sounds: PhonicsSound
       { id: 'ph.b', letter: 'b', sound: 'b', word: 'ball', emoji: '⚽', actionZh: '拍球 b b b' },
     ],
     blends: ['dog', 'sun', 'bus', 'fun', 'top', 'cup'],
+  },
+
+  {
+    id: 'phonics.4', titleZh: '第四组 ai j oa ie ee or',
+    sounds: [
+      { id: 'ph.ai', letter: 'ai', sound: 'ai', word: 'rain', emoji: '🌧️', actionZh: '手放耳边听，ai ai' },
+      { id: 'ph.j', letter: 'j', sound: 'j', word: 'jam', emoji: '🍓', actionZh: '像果冻一样晃，j j j' },
+      { id: 'ph.oa', letter: 'oa', sound: 'oa', word: 'boat', emoji: '⛵', actionZh: '惊讶张嘴，oa' },
+      { id: 'ph.ie', letter: 'ie', sound: 'ie', word: 'pie', emoji: '🥧', actionZh: '敬礼，ie ie' },
+      { id: 'ph.ee', letter: 'ee', sound: 'ee', word: 'bee', emoji: '🐝', actionZh: '学蜜蜂嗡嗡，ee' },
+      { id: 'ph.or', letter: 'or', sound: 'or', word: 'fork', emoji: '🍴', actionZh: '嘴巴圆圆，or' },
+    ],
+    blends: ['rain', 'jam', 'boat', 'pie', 'bee', 'fork'],
+  },
+  {
+    id: 'phonics.5', titleZh: '第五组 z w ng v oo oo',
+    sounds: [
+      { id: 'ph.z', letter: 'z', sound: 'zzz', word: 'zip', emoji: '🤐', actionZh: '学蜜蜂飞，zzz' },
+      { id: 'ph.w', letter: 'w', sound: 'w', word: 'wind', emoji: '💨', actionZh: '吹蜡烛，w w w' },
+      { id: 'ph.ng', letter: 'ng', sound: 'ng', word: 'king', emoji: '👑', actionZh: '鼻子哼，ng' },
+      { id: 'ph.v', letter: 'v', sound: 'vvv', word: 'van', emoji: '🚐', actionZh: '开小车，vvv' },
+      { id: 'ph.oo-short', letter: 'oo', sound: 'oo', word: 'book', emoji: '📖', actionZh: '短短的 oo，看书' },
+      { id: 'ph.oo-long', letter: 'oo', sound: 'ooo', word: 'moon', emoji: '🌙', actionZh: '长长的 ooo，看月亮' },
+    ],
+    blends: ['zip', 'wind', 'king', 'van', 'book', 'moon'],
+  },
+  {
+    id: 'phonics.6', titleZh: '第六组 y x ch sh th th',
+    sounds: [
+      { id: 'ph.y', letter: 'y', sound: 'y', word: 'yo-yo', emoji: '🪀', actionZh: '吃酸奶，y y y' },
+      { id: 'ph.x', letter: 'x', sound: 'x', word: 'box', emoji: '📦', actionZh: '拍照咔嚓，x x x' },
+      { id: 'ph.ch', letter: 'ch', sound: 'ch', word: 'chip', emoji: '🍟', actionZh: '火车开动，ch ch ch' },
+      { id: 'ph.sh', letter: 'sh', sound: 'sh', word: 'ship', emoji: '🚢', actionZh: '嘘，安静，sh' },
+      { id: 'ph.th', letter: 'th', sound: 'th', word: 'thin', emoji: '🐛', actionZh: '舌头探出来，th' },
+      { id: 'ph.th-voiced', letter: 'th', sound: 'th', word: 'this', emoji: '👉', actionZh: '舌头震动，this' },
+    ],
+    blends: ['box', 'chip', 'ship', 'thin', 'this', 'yes'],
+  },
+  {
+    id: 'phonics.7', titleZh: '第七组 qu ou oi ue er ar',
+    sounds: [
+      { id: 'ph.qu', letter: 'qu', sound: 'qu', word: 'queen', emoji: '👸', actionZh: '鸭子叫，qu qu' },
+      { id: 'ph.ou', letter: 'ou', sound: 'ou', word: 'cloud', emoji: '☁️', actionZh: '疼得叫，ou!' },
+      { id: 'ph.oi', letter: 'oi', sound: 'oi', word: 'coin', emoji: '🪙', actionZh: '喊人，oi oi' },
+      { id: 'ph.ue', letter: 'ue', sound: 'ue', word: 'blue', emoji: '🔵', actionZh: '指着蓝色，ue' },
+      { id: 'ph.er', letter: 'er', sound: 'er', word: 'tiger', emoji: '🐯', actionZh: '搅拌，er er' },
+      { id: 'ph.ar', letter: 'ar', sound: 'ar', word: 'car', emoji: '🚗', actionZh: '海盗叫，ar!' },
+    ],
+    blends: ['queen', 'cloud', 'coin', 'blue', 'tiger', 'car'],
   },
 ];
 
@@ -366,15 +525,19 @@ export function frameFillers(unit: Unit): FrameFiller[] {
     case 'food':
       return [ff(unit, 'apple', 'apples'), ff(unit, 'banana', 'bananas'),
         ff(unit, 'milk'), ff(unit, 'bread'), ff(unit, 'egg', 'eggs'),
-        ff(unit, 'rice'), ff(unit, 'strawberry', 'strawberries')];
+        ff(unit, 'rice'), ff(unit, 'strawberry', 'strawberries'),
+        ff(unit, 'orange', 'oranges'), ff(unit, 'pear', 'pears'), ff(unit, 'grapes'),
+        ff(unit, 'cake'), ff(unit, 'cheese'), ff(unit, 'water'), ff(unit, 'juice')];
     // "This is my ___" takes singular nouns — "shoes" does not fit.
     case 'toys':
-      return unit.words.filter(x => x.en !== 'shoes').map(x => ff(unit, x.en));
-    case 'weather': return unit.words.filter(x=>x.en!=='rainbow').map(x=>ff(unit,x.en));
-    case 'school': return ['bag','pencil','crayon','chair','desk'].map(en=>ff(unit,en));
-    case 'opposites': return ['big','small','open','closed'].map(en=>ff(unit,en));
+      return unit.words.filter(x => !['shoes','socks'].includes(x.en)).map(x => ff(unit, x.en));
+    case 'weather': return ['sunny','rainy','cloudy','snowy','windy','hot','cold'].map(en=>ff(unit,en));
+    case 'school': return ['bag','pencil','crayon','chair','desk','pen','ruler','rubber','glue','scissors'].map(en=>ff(unit,en));
+    case 'opposites': return ['big','small','open','closed','fast','slow','long','short','old','new','young'].map(en=>ff(unit,en));
     case 'seasons': return ['spring','summer','autumn','winter'].map(en=>ff(unit,en));
-    // colors / numbers / transport / routine / magic / shapes / jobs: / body / family / animals / commands: every word
+    case 'routine': return ['wake up','brush','wash','eat','dress','sleep','play'].map(en=>ff(unit,en));
+    case 'sport': return ['swim','run','jump','dance','skip','kick','catch','throw','ride'].map(en=>ff(unit,en));
+    // home ("Where is the ___?") / places ("I go to the ___") / colors / numbers / transport / routine / magic / shapes / jobs: / body / family / animals / commands: every word
     // fits its frame as-is (numbers rely on the one-apple fix above).
     default:
       return unit.words.map(x => ff(unit, x.en));

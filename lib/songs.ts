@@ -145,6 +145,12 @@ export const SONGS: Record<string, Song> = {
     lines:[L('Spring has flowers, summer sun,',[0,2,4,4,2,0]),L('Autumn leaves fall down,',[4,4,5,4,2]),L('Winter snow is white and fun,',[4,2,4,2,4,0]),L('Seasons turn around!',[2,4,2,0])] },
   jobs: { id:'jobs-song', titleEn:'What Do You Want to Be? (Jobs Song)', titleZh:'长大想做什么', bilibiliPage:58, bilibiliCid:265359190, step:0.5,
     lines:[L('Doctor, teacher, firefighter,',[0,2,4,4,2,0]),L('Cook and farmer, driver too,',[4,4,5,5,4,2]),L('What do you want to be?',[4,2,4,2,0]),L('I can be like you!',[2,4,2,0])] },
+  home: { id:'clean-up', titleEn:'Clean Up Song', titleZh:'收拾房间歌', bilibiliPage:148, bilibiliCid:265362162, step:0.5,
+    lines:[L('Clean up, clean up, everybody,',[0,2,4,4,2,0]),L('Put your toys away,',[4,4,5,4,2]),L('Kitchen, bedroom, living room,',[4,2,4,2,4,0]),L('Home sweet home today!',[2,4,2,0])] },
+  sport: { id:'exercise-song', titleEn:'Exercise Song', titleZh:'运动歌', bilibiliPage:157, bilibiliCid:265365207, step:0.46,
+    lines:[L('Jump, jump, jump up high,',[0,2,4,4,2,0]),L('Run and dance and swim,',[4,4,5,4,2]),L('Kick the ball and catch it,',[4,2,4,2,4,0]),L('Exercise with me!',[2,4,2,0])] },
+  places: { id:'go-to-zoo', titleEn:"Let's Go to the Zoo", titleZh:'我们去动物园', bilibiliPage:187, bilibiliCid:265376325, step:0.5,
+    lines:[L("Let's go to the zoo, zoo, zoo,",[0,2,4,4,2,0]),L('See the lion and kangaroo,',[4,4,5,5,4,2]),L('Park and beach and farm too,',[4,2,4,2,4,0]),L('Places, I love you!',[2,4,2,0])] },
 };
 
 export const songById = (id: string | null | undefined): Song | undefined =>
