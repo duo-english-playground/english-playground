@@ -192,7 +192,7 @@ export async function handleTts(req: Request, edgeSynth?: EdgeSynth): Promise<Re
   if (text.length > 200) return json({ error: 'text too long' }, 400);
   if (!/^[a-zA-Z-]{2,10}$/.test(lang)) return json({ error: 'bad lang' }, 400);
 
-  const cacheKey = `${lang}|${sing ? `sing${line}` : ''}|${text.toLowerCase()}`;
+  const cacheKey = `${lang}|${sing ? `sing:${song?.id ?? ''}:${line}` : ''}|${text.toLowerCase()}`;
   const cached = memCache.get(cacheKey);
   if (cached) return audioResponse(cached.buf, cached.type);
   const serve = (buf: Uint8Array, type = 'audio/mpeg') => {
@@ -210,10 +210,17 @@ export async function handleTts(req: Request, edgeSynth?: EdgeSynth): Promise<Re
       new Promise<null>(res => setTimeout(() => res(null), 1200)),
     ]);
     if (hedged) return serve(hedged.buf, hedged.type);
-    const winner = await Promise.race([
-      humanP.then(h => h && ({ buf: h.buf, type: h.type })),
-      googleTts(text, lang).then(g => g && ({ buf: g, type: 'audio/mpeg' })),
-    ]);
+    // First non-null wins; a fast failure must not cancel the other source.
+    const winner = await new Promise<{ buf: Uint8Array; type: string } | null>(resolve => {
+      let pending = 2; let settled = false;
+      const done = (v: { buf: Uint8Array; type: string } | null) => {
+        if (settled) return;
+        if (v) { settled = true; resolve(v); }
+        else if (--pending === 0) { settled = true; resolve(null); }
+      };
+      humanP.then(h => done(h ? { buf: h.buf, type: h.type } : null)).catch(() => done(null));
+      googleTts(text, lang).then(g => done(g ? { buf: g, type: 'audio/mpeg' } : null)).catch(() => done(null));
+    });
     if (winner) return serve(winner.buf, winner.type);
     // Both raced sources failed; fall through to Edge/Google retry below.
   }
