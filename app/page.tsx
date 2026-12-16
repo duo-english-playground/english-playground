@@ -20,7 +20,7 @@ const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 /** A word usable as a picture-game option: English word face + a real emoji
  *  (not a Chinese action phrase sitting in the emoji field). */
 const isPictureWord = (w: Word) =>
-  /^[A-Za-z][A-Za-z -]*$/.test(w.en) && !!w.emoji && !/[A-Za-z\u4e00-\u9fff]/.test(w.emoji);
+  /^[A-Za-z][A-Za-z '-]*$/.test(w.en) && !!w.emoji && !/[A-Za-z\u4e00-\u9fff]/.test(w.emoji);
 /** Build game options that always contain the target exactly once, with no
  *  duplicate id / English word / emoji (e.g. hello vs bye-bye, both 👋, must
  *  never appear together — the child cannot tell them apart). Distractors
@@ -107,6 +107,8 @@ export default function Page() {
   const [startedAt] = useState(Date.now());
   const loadedRef = useRef(false);
   const lastSavedRef = useRef('');
+  const dataRef = useRef(data);
+  dataRef.current = data;
 
   const loadFromCloud = useCallback(async (code: string, local?: ProgressData) => {
     setSaveState('loading'); setSaveError('');
@@ -128,7 +130,9 @@ export default function Page() {
     let code = getStoredSyncCode();
     if (!code) { code = makeSyncCode(); storeSyncCode(code); setIsNewCode(true); }
     setSyncCode(code);
-    loadFromCloud(code);
+    // Merge whatever the child did while the cloud load was in flight,
+    // instead of overwriting it with the remote snapshot.
+    loadFromCloud(code, dataRef.current);
   }, [loadFromCloud]);
 
   useEffect(() => {
@@ -155,7 +159,9 @@ export default function Page() {
   const bump = useCallback((id: string, patch: Parameters<typeof touchItem>[2]) =>
     mutate(prev => touchItem(prev, id, patch)), [mutate]);
 
-  const reviews = useMemo(() => dueReviews(data), [data]);
+  // Only vocabulary words are reviewable; phonics/awareness items also
+  // land in items{} but have no picture card for the review quiz.
+  const reviews = useMemo(() => dueReviews(data).filter(r => wordById(r.id)), [data]);
   const mastered = ALL_WORDS.filter(w => data.items[w.id]?.state === 'mastered');
   const learning = ALL_WORDS.filter(w => ['learning', 'familiar'].includes(data.items[w.id]?.state ?? ''));
   const nextUnit = UNITS.find(u => subLessons(u).some((_, p) => !data.lessonsDone[lessonKey(u, p)] && !data.lessonsDone[u.id])) ?? UNITS[0];
@@ -316,6 +322,18 @@ export default function Page() {
               const code = codeInput.trim().toUpperCase();
               if (!code) { setSyncMsg('先输入同步码'); return; }
               setSyncMsg('☁️ 正在切换并合并进度…');
+              // A mistyped code must not silently create a fresh profile
+              // and switch to it; the other device's code already exists.
+              try {
+                const existing = await fetchProgress(code);
+                if (!existing) {
+                  setSyncMsg('⚠️ 没找到这个同步码的进度，请核对后再试（仍在使用原来的同步码）');
+                  return;
+                }
+              } catch {
+                setSyncMsg('⚠️ 连接云端失败，仍在使用原来的同步码，请检查网络后重试');
+                return;
+              }
               const ok = await loadFromCloud(code, data);
               if (ok) {
                 storeSyncCode(code); setSyncCode(code); setIsNewCode(false);
@@ -398,12 +416,12 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
   useEffect(() => {
     preloadSpeech([
       ...words.map(w => w.en),
-      ...unit.words.map(w => w.en),
-      ...words.map(w => `Find the ${w.en}!`),
-      ...unit.tpr.map(t => t.en),
-      ...fillers.map(f => fillFrame(unit.frame, f.en)),
-      ...storyPages(unit).map(pg => pg.en),
       ...(unit.song ? unit.song.lines.map(l => l.text) : unit.chant),
+      ...storyPages(unit).map(pg => pg.en),
+      ...fillers.map(f => fillFrame(unit.frame, f.en)),
+      ...unit.tpr.map(t => t.en),
+      ...words.map(w => `Find the ${w.en}!`),
+      ...unit.words.map(w => w.en),
       ...(unit.storyQ ? [unit.storyQ.en, ...unit.storyQ.options.map(o => o.en)] : []),
       ...PRAISE,
     ]);
@@ -524,7 +542,7 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
   const assessRepeat = async (target: string,
     opts: { wordId?: string; onPass?: () => void } = {}) => {
     if (recording) { stopListenRef.current?.(); return; }
-    setFeedback(null); setShowParentRate(false);
+    setFeedback(null); setShowParentRate(false); setRecUrl('');
     if (!recognitionSupported()) {
       // iOS Safari / in-app browsers: record for playback, parent rates.
       setMsg('这个浏览器不能自动识别发音，录下来听一听，再请家长评一评 👨‍👩‍👧');
@@ -634,9 +652,9 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
             {recording ? '⏹ 说完啦' : '🎙️ 说给我听'}</button>
         </div>
         <div className="row">
-          <button onClick={() => { setFeedback(null); setShowParentRate(false); setWordIdx(i => (i + words.length - 1) % words.length); }}>⬅ 上一个</button>
+          <button onClick={() => { setFeedback(null); setShowParentRate(false); setRecUrl(''); setWordIdx(i => (i + words.length - 1) % words.length); }}>⬅ 上一个</button>
           <span>{(wordIdx % words.length) + 1}/{words.length}{repeatedSet.has(word.id) ? ' ✓' : ''}</span>
-          <button onClick={() => { setFeedback(null); setShowParentRate(false); setWordIdx(i => i + 1); }}>下一个 ➡</button>
+          <button onClick={() => { setFeedback(null); setShowParentRate(false); setRecUrl(''); setWordIdx(i => i + 1); }}>下一个 ➡</button>
         </div>
         {recUrl && <audio controls src={recUrl} />}
         {feedback && feedback.target === word.en && (
@@ -671,7 +689,7 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
           <span>{filler.emoji}</span><b>{filler.en}</b><small>{filler.zh} · 点我听整句</small>
         </button>
         <div className="row wrap">{fillers.map((f, i) =>
-          <button key={f.en} className="chip" onClick={() => { setFeedback(null); setShowParentRate(false); setFrameIdx(i); speak(fillFrame(unit.frame, f.en)); }}>
+          <button key={f.en} className="chip" onClick={() => { setFeedback(null); setShowParentRate(false); setRecUrl(''); setFrameIdx(i); speak(fillFrame(unit.frame, f.en)); }}>
             {f.emoji} {f.en}</button>)}</div>
         <button className="big alt" onClick={() => void assessRepeat(fillFrame(unit.frame, filler.en),
           { wordId: filler.wordId, onPass: () => markDone(5) })}>
@@ -695,7 +713,7 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
           encourage={encourage} onDone={() => markDone(6)} />)}
 
       {step === 7 && (<div className="center">
-        <p className="stars">{'⭐'.repeat(baseStars + gameStars)}</p>
+        <p className="stars">{'⭐'.repeat(baseStars + gameStars + speakStars)}</p>
         <h3>今天学了：{unit.titleZh}（第 {part + 1} 小节）</h3>
         <p>{words.map(w => `${w.emoji} ${w.en}`).join(' · ')}</p>
         <p>句型：{fillFrame(unit.frame, fillers[0].en)}</p>
@@ -795,7 +813,8 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
   return (
     <div className="center">
       <div className="row tabs">
-        <button className={tab === 'chant' ? 'tab on' : 'tab'} onClick={() => setTab('chant')}>🎵 儿歌</button>
+        <button className={tab === 'chant' ? 'tab on' : 'tab'}
+          onClick={() => { setVideoReady(false); setVideoSlow(false); setTab('chant'); }}>🎵 儿歌</button>
         <button className={tab === 'story' ? 'tab on' : 'tab'} onClick={() => { stopChant(); setTab('story'); }}>📖 绘本故事</button>
       </div>
       {tab === 'chant' && (<>
@@ -956,10 +975,14 @@ function GameRound({ type, round, unit, words, bump, onWin, encourage, onNext, o
   const [built, setBuilt] = useState<string[]>([]); // puzzle chip keys, in tap order
   const [actionIdx, setActionIdx] = useState(0);
   const [matched, setMatched] = useState<Set<string>>(new Set());
-  const itemEn = unit.id === 'numbers' ? 'apples' : target.en;
+  const itemEn = unit.id === 'numbers' ? 'apples'
+    : target.en === 'fish' ? 'fish'
+    : /(s|x|ch|sh)$/.test(target.en) ? `${target.en}es`
+    : /[^aeiou]y$/.test(target.en) ? `${target.en.slice(0, -1)}ies`
+    : `${target.en}s`;
   const itemEmoji = unit.id === 'numbers' ? '🍎' : target.emoji;
-  const prompt = type === 'feed' ? `Give Bunny the ${target.en}!`
-    : type === 'count' ? `Count the ${itemEn}!`
+  const prompt = type === 'feed' ? (unit.id === 'food' ? `Give Bunny the ${target.en}!` : `Find the ${target.en}!`)
+    : type === 'count' ? 'Count with me!'
     : type === 'shadow' ? `Find the shadow of the ${target.en}!`
     : type === 'puzzle' ? sentence
     : type === 'action' ? (actions[actionIdx]?.en ?? target.en)
@@ -1009,7 +1032,7 @@ function GameRound({ type, round, unit, words, bump, onWin, encourage, onNext, o
     <div>
       <button className="big alt" onClick={() => speak(prompt, { rate: 0.8 })}>🔊 再听一次</button>
 
-      {(type === 'listen') && <div className="grid game-grid">{options.map(o => optionCard(o))}</div>}
+      {(type === 'listen') && <div className={`grid game-grid ${options.length === 4 ? 'four' : ''}`}>{options.map(o => optionCard(o))}</div>}
 
       {type === 'hide' && (() => {
         // Clue-based hide-and-seek (never pure guessing): every friend peeks
@@ -1019,7 +1042,7 @@ function GameRound({ type, round, unit, words, bump, onWin, encourage, onNext, o
         return (<>
         <p>听一听，<b>{target.en}</b> 躲在哪丛摇晃的草后面？看脚印找找看！🐾</p>
         {target.action && <p className="small">💡 线索：它会{target.action}哦</p>}
-        <div className="grid game-grid">{options.map(o => {
+        <div className={`grid game-grid ${options.length === 4 ? 'four' : ''}`}>{options.map(o => {
           const revealed = won && o.id === target.id || wrong.includes(o.id);
           const isTarget = o.id === target.id;
           return (
@@ -1043,7 +1066,7 @@ function GameRound({ type, round, unit, words, bump, onWin, encourage, onNext, o
       {type === 'shadow' && (<>
         <p>这是谁的影子？点一点配对！🌑</p>
         <div className="shadow-target">{target.emoji}<small>{target.en}</small></div>
-        <div className="grid game-grid">{options.map(o => optionCard(o, 'shadow-card'))}</div>
+        <div className={`grid game-grid ${options.length === 4 ? 'four' : ''}`}>{options.map(o => optionCard(o, 'shadow-card'))}</div>
         {!won && wrong.length >= 2 && <p className="msg">💡 看形状：和上面长得一样的影子就是它！</p>}
       </>)}
 
@@ -1099,8 +1122,8 @@ function GameRound({ type, round, unit, words, bump, onWin, encourage, onNext, o
       </>)}
 
       {type === 'feed' && (<>
-        <div className={`feed-bunny ${won ? 'fed' : ''}`}>{won ? '🐰😋' : '🐰'}<small>{won ? 'Yummy! Thank you!' : 'I am hungry!'}</small></div>
-        <div className="grid game-grid">{options.map(o => optionCard(o))}</div>
+        <div className={`feed-bunny ${won ? 'fed' : ''}`}>{won ? '🐰😋' : '🐰'}<small>{won ? (unit.id === 'food' ? 'Yummy! Thank you!' : 'Thank you!') : (unit.id === 'food' ? 'I am hungry!' : 'Help me find it!')}</small></div>
+        <div className={`grid game-grid ${options.length === 4 ? 'four' : ''}`}>{options.map(o => optionCard(o))}</div>
       </>)}
 
       {type === 'count' && (<>
@@ -1135,7 +1158,7 @@ function GameRound({ type, round, unit, words, bump, onWin, encourage, onNext, o
             const open = flipped.includes(c.key) || matched.has(c.w.id);
             return (
               <button key={c.key} className={`wordCard memory-card ${open ? 'open' : ''} ${matched.has(c.w.id) ? 'correct' : ''}`}
-                disabled={open || won}
+                disabled={open || won || flipped.length >= 2}
                 onClick={() => {
                   sfx.pop(); speak(c.w.en, { rate: 0.8 });
                   const next = [...flipped, c.key];
