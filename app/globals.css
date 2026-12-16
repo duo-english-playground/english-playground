@@ -330,6 +330,9 @@ footer{text-align:center;color:#999;font-size:14px;padding:16px 8px calc(8px + e
   box-shadow:0 6px 24px rgba(0,0,0,.15);
 }
 .song-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+.song-video-actions{flex-wrap:wrap;justify-content:center;gap:10px;margin:4px auto 0;max-width:640px}
+.song-video-actions .big{flex:1 1 150px;max-width:300px;font-size:18px;min-height:52px;padding:10px 16px}
+a.song-video-link{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;box-sizing:border-box}
 .chant-line{
   display:block;width:100%;max-width:640px;margin:6px auto;min-height:56px;
   background:#fff7e6;color:#333;cursor:pointer;text-align:center;

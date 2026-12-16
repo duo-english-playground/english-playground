@@ -577,14 +577,22 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
   const songLines = song ? song.lines.map(l => l.text) : unit.chant;
   const [videoReady, setVideoReady] = useState(false);
   const [videoSlow, setVideoSlow] = useState(false);
+  const [videoKey, setVideoKey] = useState(0);
   const [listened, setListened] = useState(false);
-  // If the Bilibili player hasn't loaded in 8s, show the fallback hint
-  // (lyrics + clear read-aloud below still work without the video).
+  // Bilibili sometimes restricts embedded playback / loads slowly.
+  // If the player hasn't loaded in 8s, show the fallback hint; the
+  // "open in Bilibili" + reload buttons below the player are always
+  // there, and lyrics read-aloud + 我听完啦 never block on the video.
   useEffect(() => {
     if (tab !== 'chant' || videoReady) return;
     const t = setTimeout(() => setVideoSlow(true), 8000);
     return () => clearTimeout(t);
-  }, [tab, videoReady]);
+  }, [tab, videoReady, videoKey]);
+  const reloadVideo = () => {
+    sfx.pop();
+    setVideoReady(false); setVideoSlow(false);
+    setVideoKey(k => k + 1);
+  };
   /** Fallback / follow-along: clear human reading, line by line.
    *  No pitch shifting — that sounded strange. */
   const readLyrics = () => {
@@ -612,9 +620,10 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
       </div>
       {tab === 'chant' && (<>
         {song && <p className="song-title">🎶 {song.titleEn}<br /><small>{song.titleZh} · 真人儿歌视频</small></p>}
-        {song && (
+        {song && (<>
           <div className="song-video">
             <iframe
+              key={videoKey}
               src={`https://player.bilibili.com/player.html?bvid=BV1AK4y1L77Y&page=${song.bilibiliPage}&autoplay=0&danmaku=0`}
               title={`${song.titleEn} 真人儿歌视频`}
               loading="lazy"
@@ -622,12 +631,19 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
               allowFullScreen
               referrerPolicy="no-referrer-when-downgrade"
               onLoad={() => { setVideoReady(true); setVideoSlow(false); }}
+              onError={() => setVideoSlow(true)}
             />
           </div>
-        )}
+          <div className="row song-video-actions">
+            <a className="big alt song-video-link"
+              href={`https://www.bilibili.com/video/BV1AK4y1L77Y/?p=${song.bilibiliPage}`}
+              target="_blank" rel="noopener noreferrer">📺 在B站打开</a>
+            <button type="button" className="big alt" onClick={reloadVideo}>🔄 重新加载视频</button>
+          </div>
+        </>)}
         <p>点视频播放，跟着真人一起唱，拍拍手！👏</p>
         {videoSlow && !videoReady && (
-          <p className="msg">📺 视频加载有点慢，没关系——点下面的歌词跟读，或者点「跟读歌词」听清晰朗读。</p>
+          <p className="msg">📺 视频没加载出来，可能是B站限制——点「在B站打开」看，或者先点下面的歌词跟读。</p>
         )}
         {songLines.map((l, i) =>
           <button key={`${i}-${l}`} type="button"
