@@ -4,6 +4,8 @@
 // TTS is queue-based: speakQueue reads lines one by one via onend so lines
 // never truncate each other. speak() interrupts by default (word taps),
 // pass { interrupt: false } to chain after the current utterance.
+import { songById } from './songs';
+
 export type SpeakOptions = {
   rate?: number; interrupt?: boolean; onEnd?: () => void;
   mode?: 'sing'; line?: number; song?: string;
@@ -14,14 +16,23 @@ export type SpeakOptions = {
 export function ttsUrl(text: string, opts: SpeakOptions = {}): string {
   const mode = opts.mode === 'sing'
     ? `&mode=sing&line=${opts.line ?? 0}${opts.song ? `&song=${encodeURIComponent(opts.song)}` : ''}` : '';
-  return `/api/tts?v=4&lang=en${mode}&text=${encodeURIComponent(text)}`;
+  return `/api/tts?v=5&lang=en${mode}&text=${encodeURIComponent(text)}`;
 }
 
 let currentAudio: HTMLAudioElement | null = null;
 let playGen = 0;
+let singSources: AudioBufferSourceNode[] = [];
+let singVoiceGain: GainNode | null = null;
+
+function stopSingVoice() {
+  const nodes = singSources; singSources = [];
+  nodes.forEach(n => { try { n.stop(); } catch { /* already stopped */ } });
+  if (singVoiceGain) { try { singVoiceGain.disconnect(); } catch { /* noop */ } singVoiceGain = null; }
+}
 
 function stopAudio() {
   playGen++;
+  stopSingVoice();
   if (currentAudio) {
     try { currentAudio.pause(); currentAudio.removeAttribute('src'); currentAudio.load(); } catch { /* noop */ }
     currentAudio = null;
@@ -66,6 +77,131 @@ function speakFallback(text: string, opts: SpeakOptions, finish: () => void) {
       setTimeout(onVoices, 600);
     }
   } catch { finish(); }
+}
+
+
+const clampRate = (r: number) => Math.min(1.5, Math.max(0.75, r));
+
+/** Piano-ish note: triangle fundamental + quiet octave harmonic, quick
+ *  attack, long decay. Scheduled lookahead, never timer-driven. */
+function pianoNote(freq: number, startAt: number, dur: number, vol = 0.05) {
+  const ac = audio(); if (!ac) return;
+  const bus = accompanimentBus(ac);
+  [[freq, vol, 'triangle'], [freq * 2, vol * 0.35, 'sine']].forEach(([f, v, type]) => {
+    const o = ac.createOscillator(); const g = ac.createGain();
+    o.type = type as OscillatorType; o.frequency.setValueAtTime(f as number, startAt);
+    g.gain.setValueAtTime(0, startAt);
+    g.gain.linearRampToValueAtTime(v as number, startAt + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, startAt + dur);
+    o.connect(g).connect(bus);
+    o.start(startAt); o.stop(startAt + dur + 0.05);
+    singNodes.push(o);
+    o.onended = () => { singNodes = singNodes.filter(n => n !== o); try { g.disconnect(); } catch { /* noop */ } };
+  });
+}
+
+/** Accompaniment for one sung line, anchored at t0 so it is sample-synced
+ *  with the voice: real melody on piano + soft C/F/G chord pad under it. */
+function scheduleAccompaniment(notes: number[], t0: number, beat: number, lineIdx = 0) {
+  const ac = audio(); if (!ac) return;
+  stopSing();
+  const base = 523.25; // C5 do
+  const lineDur = beat * notes.length + beat * 0.8;
+  const C = [130.81, 196.0, 261.63, 329.63];
+  const G = [98.0, 146.83, 196.0, 246.94];
+  const F = [87.31, 130.81, 174.61, 220.0];
+  const resolves = notes[notes.length - 1] === 0;
+  const chords = resolves ? [G, C] : (lineIdx % 2 === 1 ? [F, G] : [C, G]);
+  chords.forEach((chord, ci) => {
+    const startAt = t0 + ci * (lineDur / 2);
+    chord.forEach(f => padNote(f, startAt, lineDur / 2 + 0.9, 0.014, 'triangle'));
+  });
+  notes.forEach((st, i) => {
+    // Last note rings longer, like a real song ending.
+    const dur = i === notes.length - 1 ? beat * 2.4 : beat * 1.9;
+    pianoNote(base * Math.pow(2, st / 12), t0 + i * beat, dur, 0.045);
+  });
+}
+
+/**
+ * Client-side singing. The server Edge voice is unreachable from Netlify
+ * (measured: mode=sing returns the flat Google fallback in ~0.9s), so the
+ * pitch contour is applied here instead: fetch the spoken line, decode it,
+ * and granular-resynthesize it — 120ms grains every 60ms, source position
+ * mapped linearly across the line (time-stretch to nursery tempo, ~0.55s
+ * per beat) while each grain's playbackRate follows the real melody note
+ * at that moment (rate = 2^((note-median)/12), clamped 0.75-1.5). Pitch
+ * and duration are decoupled, so the voice rises/falls with the tune
+ * without speeding up or slowing down. Accompaniment is scheduled on the
+ * same t0. Returns false (caller falls back to plain Audio playback) if
+ * anything fails before the first grain sounds.
+ */
+async function singSpeak(
+  text: string, opts: SpeakOptions, gen: number, finish: () => void,
+): Promise<boolean> {
+  const song = songById(opts.song);
+  const notes = song?.lines[opts.line ?? 0]?.notes;
+  const ac = audio();
+  if (!song || !notes?.length || !ac) return false;
+  try {
+    await ac.resume();
+    const url = opts.src ?? ttsUrl(text, {}); // clean spoken voice; pitch is ours
+    const resp = await fetch(url);
+    if (!resp.ok) return false;
+    const raw = await resp.arrayBuffer();
+    if (raw.byteLength < 500) return false;
+    const buffer = await ac.decodeAudioData(raw.slice(0));
+    if (gen !== playGen || buffer.duration < 0.3) return false;
+
+    const beat = 0.55; // nursery tempo, seconds per melody step
+    const lineDur = notes.length * beat + beat * 0.8; // last note held
+    const sorted = [...notes].sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    const rateAt = (outSec: number) => {
+      const idx = Math.min(notes.length - 1, Math.floor(outSec / beat));
+      return clampRate(Math.pow(2, (notes[idx] - median) / 12));
+    };
+
+    const t0 = ac.currentTime + 0.08;
+    scheduleAccompaniment(notes, t0, beat, opts.line ?? 0);
+
+    const master = ac.createGain();
+    master.gain.value = 0.95;
+    const comp = ac.createDynamicsCompressor();
+    master.connect(comp).connect(ac.destination);
+    singVoiceGain = master;
+
+    const grainDur = 0.12, hop = 0.06;
+    const sources: AudioBufferSourceNode[] = [];
+    for (let out = 0; out < lineDur; out += hop) {
+      const src = ac.createBufferSource();
+      src.buffer = buffer;
+      const r0 = rateAt(out), r1 = rateAt(out + hop);
+      src.playbackRate.setValueAtTime(r0, t0 + out);
+      src.playbackRate.linearRampToValueAtTime(r1, t0 + out + hop); // smooth glide
+      const g = ac.createGain();
+      // Triangular (Hann-like) window; 50% overlap sums to ~constant.
+      g.gain.setValueAtTime(0, t0 + out);
+      g.gain.linearRampToValueAtTime(0.85, t0 + out + grainDur / 2);
+      g.gain.linearRampToValueAtTime(0, t0 + out + grainDur);
+      src.connect(g).connect(master);
+      // Source position maps linearly over the whole line: stretch factor
+      // is buffer.duration/lineDur regardless of pitch rate.
+      const srcPos = Math.min(
+        (out / lineDur) * buffer.duration,
+        Math.max(0, buffer.duration - grainDur * r0 - 0.02),
+      );
+      src.start(t0 + out, srcPos, grainDur * Math.max(r0, r1) + 0.02);
+      src.onended = () => { try { g.disconnect(); } catch { /* noop */ } };
+      sources.push(src);
+    }
+    singSources = sources;
+    // Finish only after the last held note has fully sounded.
+    setTimeout(() => { if (gen === playGen) finish(); }, (lineDur + 0.35) * 1000);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function speak(text: string, rateOrOpts: number | SpeakOptions = 0.72): boolean {
@@ -113,6 +249,12 @@ export function speak(text: string, rateOrOpts: number | SpeakOptions = 0.72): b
       };
       a.onplaying = () => {
         started = true;
+        if (opts.mode === 'sing') {
+          const sg = songById(opts.song);
+          const ns = sg?.lines[opts.line ?? 0]?.notes;
+          const ac = audio();
+          if (ns?.length && ac) scheduleAccompaniment(ns, ac.currentTime + 0.05, 0.55, opts.line ?? 0);
+        }
         // Now bound by real duration (+ slack), not a guess.
         const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration * 1000 : 30000;
         armSafety(dur + 5000);
@@ -124,12 +266,19 @@ export function speak(text: string, rateOrOpts: number | SpeakOptions = 0.72): b
       if (attempt < 2) tryPlay(); else speakFallback(text, opts, finish);
     }
   };
-  tryPlay();
+  if (opts.mode === 'sing') {
+    void singSpeak(text, opts, gen, finish).then(ok => {
+      if (!ok && !done && gen === playGen) tryPlay(); // plain Audio fallback
+    });
+  } else {
+    tryPlay();
+  }
   return true;
 }
 
 export function cancelSpeech(): void {
   stopAudio();
+  stopSing();
   try { window.speechSynthesis?.cancel(); } catch { /* noop */ }
 }
 
@@ -149,7 +298,7 @@ export function speakQueue(
   const preloads = lines.map((line, idx) => (async (): Promise<string | undefined> => {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const r = await fetch(ttsUrl(line, { mode: opts.mode, line: idx, song: opts.song }));
+        const r = await fetch(ttsUrl(line, opts.mode === 'sing' ? {} : { mode: opts.mode, line: idx, song: opts.song }));
         if (!r.ok) continue;
         const blob = await r.blob();
         if (blob.size > 500) return URL.createObjectURL(blob);
@@ -169,7 +318,10 @@ export function speakQueue(
     if (stopped) return;
     opts.onLine?.(idx);
     const started = Date.now();
-    const minMs = Math.max(2200, line.length * 170);
+    const singNotes = opts.mode === 'sing' ? songById(opts.song)?.lines[idx]?.notes : undefined;
+    const minMs = singNotes?.length
+      ? singNotes.length * 550 + 440
+      : Math.max(2200, line.length * 170);
     let advanced = false;
     const advance = () => {
       if (advanced || stopped) return;
@@ -245,7 +397,7 @@ function padNote(freq: number, startAt: number, dur: number, vol: number, type: 
 }
 /** Fade out and cancel any scheduled accompaniment (stop button / replay). */
 function stopSing() {
-  const ac = ctx; if (!ac || !singBus) { singNodes = []; return; }
+  const ac = ctx; if (!ac || !singBus || singNodes.length === 0) { singNodes = []; return; }
   const t = ac.currentTime;
   try {
     singBus.gain.cancelScheduledValues(t);
@@ -278,31 +430,9 @@ export const sfx = {
   /** Soft pad + sparse legato melody under one sung chant line.
    *  No claps/beat ticks; the whole line is scheduled at once (lookahead)
    *  with overlapping envelopes, well under the voice. */
-  singLine: (line: number, notes?: number[], stepSec = 0.5) => {
+  singLine: (line: number, notes?: number[], stepSec = 0.55) => {
     const ac = audio(); if (!ac) return;
-    stopSing();
-    // Real song melody when provided (lib/songs.ts), else generic contour.
     const melody = notes && notes.length ? notes : SING_MELODIES[((line % 4) + 4) % 4];
-    const base = 523.25; // C5 do
-    const step = notes && notes.length ? stepSec : 0.62;
-    const t0 = ac.currentTime + 0.1; // single lookahead anchor for the line
-    const lineDur = step * melody.length + 0.8;
-    // Continuous chord pad: two slow chords per line (C -> G, resolving
-    // lines G -> C when the melody ends on do), low octave, very quiet,
-    // cross-fading envelopes — scheduled in one pass, no timers, no卡顿.
-    const C = [130.81, 196.0, 261.63, 329.63]; // C3 G3 C4 E4
-    const G = [98.0, 146.83, 196.0, 246.94];   // G2 D3 G3 B3
-    const F = [87.31, 130.81, 174.61, 220.0];  // F2 C3 F3 A3
-    const resolves = melody[melody.length - 1] === 0;
-    const chords = resolves ? [G, C] : (line % 2 === 1 ? [F, G] : [C, G]);
-    chords.forEach((chord, ci) => {
-      const startAt = t0 + ci * (lineDur / 2);
-      chord.forEach(f => padNote(f, startAt, lineDur / 2 + 0.9, 0.016, 'triangle'));
-    });
-    // The actual tune, every note, legato with long overlap so notes melt
-    // into each other; soft sine well under the singing voice.
-    melody.forEach((st, i) => {
-      padNote(base * Math.pow(2, st / 12), t0 + 0.15 + i * step, step * 2.2, 0.03, 'sine');
-    });
+    scheduleAccompaniment(melody, ac.currentTime + 0.08, Math.max(0.55, stepSec), line);
   },
 };
