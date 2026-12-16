@@ -14,12 +14,65 @@ export function ttsUrl(text: string): string {
   return `/api/tts?v=6&lang=en&text=${encodeURIComponent(text)}`;
 }
 
+// ---- Preloaded audio cache: tap-to-hear must not wait on the network ----
+// Lesson/game entry preloads every word of the sub-lesson; speak() then
+// plays the cached blob URL instantly. Cache is keyed by exact text and
+// capped so a long session cannot grow it without bound.
+const audioCache = new Map<string, string>(); // text -> blob URL (ready)
+const audioPending = new Map<string, Promise<string | undefined>>();
+const CACHE_MAX = 240;
+
+async function fetchAudioBlob(text: string, retry = false): Promise<string | undefined> {
+  for (let attempt = 0; attempt < (retry ? 2 : 1); attempt++) {
+    try {
+      const ctl = new AbortController();
+      const killer = setTimeout(() => ctl.abort(), 6000);
+      const r = await fetch(`${ttsUrl(text)}${attempt ? '&retry=1' : ''}`, { signal: ctl.signal });
+      clearTimeout(killer);
+      if (!r.ok) continue;
+      const blob = await r.blob();
+      if (blob.size > 300) return URL.createObjectURL(blob);
+    } catch { /* timeout/network: retry once when asked */ }
+  }
+  return undefined;
+}
+
+function cachePut(text: string, url: string) {
+  if (audioCache.size >= CACHE_MAX) {
+    const oldest = audioCache.keys().next().value;
+    if (oldest !== undefined) {
+      const old = audioCache.get(oldest);
+      audioCache.delete(oldest);
+      if (old && old !== url) { try { URL.revokeObjectURL(old); } catch { /* noop */ } }
+    }
+  }
+  audioCache.set(text, url);
+}
+
+/** Preload pronunciation audio for texts (deduped, parallel, silent). */
+export function preloadSpeech(texts: Iterable<string>): void {
+  if (typeof window === 'undefined') return;
+  for (const raw of texts) {
+    const text = raw?.trim();
+    if (!text || audioCache.has(text) || audioPending.has(text)) continue;
+    const job = fetchAudioBlob(text, true).then(url => {
+      audioPending.delete(text);
+      if (url) cachePut(text, url);
+      return url;
+    });
+    audioPending.set(text, job);
+  }
+}
+
 let currentAudio: HTMLAudioElement | null = null;
 let playGen = 0;
 function stopAudio() {
   playGen++;
   if (currentAudio) {
-    try { currentAudio.pause(); currentAudio.removeAttribute('src'); currentAudio.load(); } catch { /* noop */ }
+    try {
+      currentAudio.onplaying = null; currentAudio.onended = null; currentAudio.onerror = null;
+      currentAudio.pause(); currentAudio.removeAttribute('src'); currentAudio.load();
+    } catch { /* noop */ }
     currentAudio = null;
   }
 }
@@ -89,12 +142,29 @@ export function speak(text: string, rateOrOpts: number | SpeakOptions = 0.72): b
   };
   armSafety(20000);
   let attempt = 0;
-  const tryPlay = () => {
+  let startTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearStart = () => { if (startTimer) { clearTimeout(startTimer); startTimer = null; } };
+  const tryPlay = async () => {
     if (done || gen !== playGen) return;
     attempt++;
+    // Resolve source: explicit src > ready cache > in-flight preload >
+    // fresh fetch. Cached/preloaded audio plays with no network wait.
+    let src = attempt === 1 ? (opts.src ?? audioCache.get(text)) : undefined;
+    if (!src && attempt === 1 && audioPending.has(text)) {
+      src = await Promise.race([
+        audioPending.get(text)!,
+        new Promise<undefined>(res => setTimeout(() => res(undefined), 2500)),
+      ]);
+      if (done || gen !== playGen) return;
+    }
+    if (!src) src = await fetchAudioBlob(text, false);
+    if (done || gen !== playGen) return;
+    if (!src) {
+      if (attempt < 2) { void tryPlay(); return; }
+      speakFallback(text, opts, finish); return;
+    }
+    if (!opts.src) cachePut(text, src);
     try {
-      const src = attempt === 1 && opts.src ? opts.src
-        : `${ttsUrl(text)}${attempt > 1 ? `&retry=${attempt}` : ''}`;
       const a = new Audio(src);
       a.preload = 'auto';
       // Server voice already slowed; gentle extra slow only. Clear,
@@ -103,24 +173,32 @@ export function speak(text: string, rateOrOpts: number | SpeakOptions = 0.72): b
       currentAudio = a;
       let started = false;
       const onFail = () => {
+        clearStart();
         if (done || gen !== playGen || started) return;
-        if (attempt < 2) { tryPlay(); return; } // one automatic retry
+        try { a.pause(); } catch { /* noop */ }
+        if (attempt < 2) { void tryPlay(); return; } // one automatic retry
         speakFallback(text, opts, finish);
       };
+      // No sound within 3.5s = hung load: retry once, then device voice.
+      // (Previously this waited up to 20s, which felt like "no sound".)
+      clearStart();
+      startTimer = setTimeout(onFail, 3500);
       a.onplaying = () => {
         started = true;
+        clearStart();
         // Now bound by real duration (+ slack), not a guess.
         const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration * 1000 : 30000;
         armSafety(dur + 5000);
       };
-      a.onended = () => { if (currentAudio === a) currentAudio = null; finish(); };
+      a.onended = () => { clearStart(); if (currentAudio === a) currentAudio = null; finish(); };
       a.onerror = onFail;
       a.play().catch(onFail);
     } catch {
-      if (attempt < 2) tryPlay(); else speakFallback(text, opts, finish);
+      clearStart();
+      if (attempt < 2) void tryPlay(); else speakFallback(text, opts, finish);
     }
   };
-  tryPlay();
+  void tryPlay();
   return true;
 }
 
@@ -142,20 +220,10 @@ export function speakQueue(
   let i = 0;
   // Preload every line up front (parallel, one retry each) so the last
   // line is never waiting on / failing its network fetch when reached.
-  const preloads = lines.map((line) => (async (): Promise<string | undefined> => {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const r = await fetch(ttsUrl(line));
-        if (!r.ok) continue;
-        const blob = await r.blob();
-        if (blob.size > 500) return URL.createObjectURL(blob);
-      } catch { /* retry once, then speak() falls back to direct URL */ }
-    }
-    return undefined;
-  })());
-  const objectUrls: string[] = [];
-  preloads.forEach(p => p.then(u => { if (u) objectUrls.push(u); }));
-  const cleanup = () => objectUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch { /* noop */ } });
+  preloadSpeech(lines);
+  const preloads = lines.map(line => audioPending.get(line)
+    ?? Promise.resolve(audioCache.get(line)));
+  const cleanup = () => { /* shared cache owns the blob URLs */ };
   const next = async () => {
     if (stopped) return;
     if (i >= lines.length) { cleanup(); opts.onDone?.(); return; }
