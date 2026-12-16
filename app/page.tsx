@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   UNITS, PHONICS_GROUPS, AWARENESS_GAMES, ALL_WORDS, wordById,
-  fillFrame, subLessons, storyPages, type Unit, type Word,
+  fillFrame, frameFillers, subLessons, storyPages, type Unit, type Word,
 } from '@/lib/curriculum';
 import {
   touchItem, dueReviews, reviewItem, mergeProgress, fetchProgress, saveProgressToCloud,
@@ -349,6 +349,7 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
   const [bubble, setBubble] = useState('Hi! Let\'s play!');
   const [burst, setBurst] = useState(0);
   const [wordIdx, setWordIdx] = useState(0);
+  const [frameIdx, setFrameIdx] = useState(0);
   const [heardSet, setHeardSet] = useState<Set<string>>(new Set());
   const [repeatedSet, setRepeatedSet] = useState<Set<string>>(new Set());
   const [tprSet, setTprSet] = useState<Set<string>>(new Set());
@@ -359,6 +360,10 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
   const recRef = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const word = words[wordIdx % words.length];
+  // Sentence-frame practice uses only semantically valid fillers for the
+  // frame (e.g. a name for "I'm ___"), not arbitrary vocabulary words.
+  const fillers = frameFillers(unit);
+  const filler = fillers[frameIdx % fillers.length];
   const parts = subLessons(unit).length;
   const completions = data.lessonCompletions?.[lessonKey(unit, part)] ?? 0;
   const baseStars = completions === 0 ? 3 : completions === 1 ? 2 : 1; // repeat = diminishing
@@ -495,14 +500,14 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
 
       {step === 5 && (<div className="center">
         <p>句型小对话，家长问、孩子答 💬</p>
-        <p className="frame big-frame">{fillFrame(unit.frame, word.en)}</p>
-        <button className="wordCard" onClick={() => { sfx.pop(); speak(fillFrame(unit.frame, word.en)); bump(word.id, { heard: 1 }); }}>
-          <span>{word.emoji}</span><b>{word.en}</b><small>{word.zh} · 点我听整句</small>
+        <p className="frame big-frame">{fillFrame(unit.frame, filler.en)}</p>
+        <button className="wordCard" onClick={() => { sfx.pop(); speak(fillFrame(unit.frame, filler.en)); if (filler.wordId) bump(filler.wordId, { heard: 1 }); }}>
+          <span>{filler.emoji}</span><b>{filler.en}</b><small>{filler.zh} · 点我听整句</small>
         </button>
-        <div className="row wrap">{words.map((w, i) =>
-          <button key={w.id} className="chip" onClick={() => { setWordIdx(i); speak(fillFrame(unit.frame, w.en)); }}>
-            {w.emoji} {w.en}</button>)}</div>
-        <button className="big" onClick={() => { repeatWord(word); markDone(5); }}>✅ 我说出来啦</button>
+        <div className="row wrap">{fillers.map((f, i) =>
+          <button key={f.en} className="chip" onClick={() => { setFrameIdx(i); speak(fillFrame(unit.frame, f.en)); }}>
+            {f.emoji} {f.en}</button>)}</div>
+        <button className="big" onClick={() => { const fw = filler.wordId ? wordById(filler.wordId) : undefined; if (fw) repeatWord(fw); else celebrate(); markDone(5); }}>✅ 我说出来啦</button>
       </div>)}
 
       {step === 6 && (
@@ -513,7 +518,7 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
         <p className="stars">{'⭐'.repeat(baseStars + gameStars)}</p>
         <h3>今天学了：{unit.titleZh}（第 {part + 1} 小节）</h3>
         <p>{words.map(w => `${w.emoji} ${w.en}`).join(' · ')}</p>
-        <p>句型：{fillFrame(unit.frame, words[0].en)}</p>
+        <p>句型：{fillFrame(unit.frame, fillers[0].en)}</p>
         {stickerNew && <p className="sticker-win">🎨 新贴纸到手：{unit.emoji} {unit.titleZh}！去贴纸册看看</p>}
         {completions > 0 && <p className="small">这一小节上过啦，星星变少一点，学新课星星更多哦</p>}
         <p>🏠 回家这样练：{unit.parentTipZh}</p>
