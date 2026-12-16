@@ -235,9 +235,11 @@ export default function Page() {
             })}</div>
           </div>
 
-          <h2>学习路径 Level 0</h2>
+          {[0, 1].map(level => (
+          <div key={level}>
+          <h2>学习路径 Level {level}{level === 1 ? '（进阶，可自由选）' : ''}</h2>
           <div className="grid">
-            {UNITS.map((u, i) => {
+            {UNITS.filter(u => (u.level ?? 0) === level).map((u, i) => {
               const parts = subLessons(u);
               const doneParts = parts.filter((_, p) => data.lessonsDone[lessonKey(u, p)] || data.lessonsDone[u.id]).length;
               const done = u.words.filter(w => ['familiar', 'mastered'].includes(data.items[w.id]?.state ?? '')).length;
@@ -249,6 +251,8 @@ export default function Page() {
                 </button>);
             })}
           </div>
+          </div>
+          ))}
           <div className="row">
             <button className="big alt" onClick={() => setView('phonics')}>🔤 Phonics 声音游戏</button>
             <button className="big alt" onClick={() => setView('parent')}>👨‍👩‍👧 家长角</button>
