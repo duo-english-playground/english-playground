@@ -18,13 +18,13 @@ const HEADERS = {
   // which served the same audio for every word. Vary on the text param
   // and keep shared caching off; browsers may still cache per-URL.
   'Cache-Control': 'private, max-age=86400',
-  'Netlify-Vary': 'query=text',
+  'Netlify-Vary': 'query=text|mode|line',
   'CDN-Cache-Control': 'no-store',
 };
 
 function mp3(buf: Buffer, type = 'audio/mpeg') {
   return new NextResponse(new Uint8Array(buf), {
-    headers: { 'Content-Type': type, 'Cache-Control': HEADERS['Cache-Control'], 'Netlify-Vary': 'query=text', 'CDN-Cache-Control': 'no-store', 'Content-Length': String(buf.byteLength) },
+    headers: { 'Content-Type': type, 'Cache-Control': HEADERS['Cache-Control'], 'Netlify-Vary': 'query=text|mode|line', 'CDN-Cache-Control': 'no-store', 'Content-Length': String(buf.byteLength) },
   });
 }
 
@@ -74,14 +74,14 @@ const xmlEscape = (s: string) => s
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
-async function edgeNeural(text: string): Promise<Buffer | null> {
+async function edgeSynth(ssmlInput: string, rate = 0.85, pitch = '+0%'): Promise<Buffer | null> {
   try {
-    const tts = new MsEdgeTTS({ connectionTimeoutMs: 6000, synthesisTimeoutMs: 12000 });
+    const tts = new MsEdgeTTS({ connectionTimeoutMs: 6000, synthesisTimeoutMs: 15000 });
     await tts.setMetadata('en-US-AnaNeural', OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(xmlEscape(text), { rate: 0.85 });
+    const { audioStream } = tts.toStream(ssmlInput, { rate, pitch });
     const chunks: Buffer[] = [];
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('edge tts timeout')), 12000);
+      const timer = setTimeout(() => reject(new Error('edge tts timeout')), 15000);
       audioStream.on('data', (d: Buffer) => chunks.push(Buffer.from(d)));
       audioStream.on('close', () => { clearTimeout(timer); resolve(); });
       audioStream.on('error', (e: Error) => { clearTimeout(timer); reject(e); });
@@ -89,6 +89,56 @@ async function edgeNeural(text: string): Promise<Buffer | null> {
     const buf = Buffer.concat(chunks);
     return buf.byteLength > 500 ? buf : null;
   } catch { return null; }
+}
+
+async function edgeNeural(text: string): Promise<Buffer | null> {
+  return edgeSynth(xmlEscape(text), 0.85);
+}
+
+// Singing: give every word a melody pitch (relative semitones, do-mi-sol
+// children's-song contour) via nested SSML <prosody>, slowed down, so Ana
+// sings the line instead of reading it. Contour varies by line index and
+// the last line resolves back down to do.
+const MELODIES: number[][] = [
+  [0, 4, 7, 4, 0, 4, 7, 4],   // do mi sol mi
+  [7, 4, 2, 4, 7, 4, 2, 0],   // sol mi re mi ... do
+  [0, 4, 7, 9, 7, 4, 7, 9],   // do mi sol la
+  [7, 9, 7, 4, 2, 4, 2, 0],   // sol la sol mi re mi re do
+];
+
+function singSsml(text: string, line: number): string {
+  const melody = MELODIES[((line % MELODIES.length) + MELODIES.length) % MELODIES.length];
+  const tokens = text.split(/(\s+)/).filter(t => t.length > 0);
+  let wi = 0;
+  const words = tokens.filter(t => !/^\s+$/.test(t));
+  return tokens.map(tok => {
+    if (/^\s+$/.test(tok)) return ' ';
+    const isLast = wi === words.length - 1;
+    let st = melody[wi % melody.length];
+    if (isLast && line % MELODIES.length === MELODIES.length - 1) st = 0;
+    wi++;
+    const pitch = st >= 0 ? `+${st}st` : `${st}st`;
+    return `<prosody pitch="${pitch}" rate="0.72">${xmlEscape(tok)}</prosody>`;
+  }).join('');
+}
+
+async function edgeSing(text: string, line: number): Promise<Buffer | null> {
+  // 1. Nested per-word prosody in one synthesis (smoothest).
+  const nested = await edgeSynth(singSsml(text, line), 0.8);
+  if (nested) return nested;
+  // 2. Fallback: synthesize phrase chunks at melody pitches and concat the
+  // mp3 frames (players handle concatenated mp3 fine).
+  const melody = MELODIES[((line % MELODIES.length) + MELODIES.length) % MELODIES.length];
+  const chunks = text.split(/(?<=[,!?])\s+|,\s+/).map(s => s.trim()).filter(Boolean);
+  const parts: Buffer[] = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const st = melody[(i * 2) % melody.length];
+    const buf = await edgeSynth(xmlEscape(chunks[i]), 0.72, st >= 0 ? `+${st}st` : `${st}st`);
+    if (!buf) return null;
+    parts.push(buf);
+  }
+  const buf = Buffer.concat(parts);
+  return buf.byteLength > 500 ? buf : null;
 }
 
 async function googleTts(text: string, lang: string): Promise<Buffer | null> {
@@ -110,17 +160,20 @@ async function googleTts(text: string, lang: string): Promise<Buffer | null> {
 export async function GET(req: NextRequest) {
   const text = (req.nextUrl.searchParams.get('text') ?? '').trim();
   const lang = (req.nextUrl.searchParams.get('lang') ?? 'en').trim() || 'en';
+  const sing = req.nextUrl.searchParams.get('mode') === 'sing';
+  const line = Math.max(0, Math.min(15, parseInt(req.nextUrl.searchParams.get('line') ?? '0', 10) || 0));
   if (!text) return NextResponse.json({ error: 'text required' }, { status: 400 });
   if (text.length > 200) return NextResponse.json({ error: 'text too long' }, { status: 400 });
   if (!/^[a-zA-Z-]{2,10}$/.test(lang)) return NextResponse.json({ error: 'bad lang' }, { status: 400 });
 
   // 1. Single word (incl. hyphenated like bye-bye): real human recording.
-  if (/^[A-Za-z][A-Za-z-]*$/.test(text)) {
+  //    Skipped in sing mode — a chant line must be sung, not read.
+  if (!sing && /^[A-Za-z][A-Za-z-]*$/.test(text)) {
     const human = await humanRecording(text);
     if (human) return mp3(human.buf, human.type);
   }
-  // 2. Edge neural voice.
-  const edge = await edgeNeural(text);
+  // 2. Edge neural voice (singing contour in sing mode).
+  const edge = sing ? await edgeSing(text, line) : await edgeNeural(text);
   if (edge) return mp3(edge);
   // 3. Google Translate TTS.
   const google = await googleTts(text, lang);
