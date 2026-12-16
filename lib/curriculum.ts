@@ -1,8 +1,11 @@
 // Curriculum design references (no copyrighted text copied):
 // CEFR Pre-A1 / Cambridge Young Learners Starters topics, Jolly Phonics sound
 // order, Khan Academy Kids early-literacy progression, TPR (Total Physical
-// Response). All chants, stories and dialogues below are original.
+// Response). Stories and dialogues below are original; songs are classic public-domain nursery songs (lib/songs.ts).
 
+import { SONGS, type Song } from './songs';
+
+export type { Song };
 export type Word = { id: string; en: string; zh: string; emoji: string; action?: string };
 /** One picture-book page. Plain strings are accepted for backward compat. */
 export type StoryLine = string | { en: string; emoji: string };
@@ -11,7 +14,8 @@ export type Unit = {
   id: string; titleZh: string; titleEn: string; emoji: string; color: string;
   goalZh: string; words: Word[];
   frame: string; // sentence frame with ___
-  chant: string[]; // original chant lines
+  chant: string[]; // original chant lines (kept for backward compat)
+  song?: Song; // classic public-domain nursery song for this unit
   story: StoryLine[]; // original picture-book pages (big emoji scene + one sentence)
   storyQ?: StoryQuestion; // tap-the-picture question at the end of the story
   storyZh: string;
@@ -33,6 +37,7 @@ export const UNITS: Unit[] = [
     frame: "Hello! I'm ___.",
     chant: ['Hello, hello, wave your hand!', 'Hello, hello, I am your friend!',
       'Happy, happy, smile, smile, smile!', 'Bye-bye, bye-bye, see you soon!'],
+    song: SONGS.hello,
     story: [{ en: "Bunny sees a little bird.", emoji: "🐰🐦" }, { en: "\"Hello!\" says Bunny.", emoji: "🐰👋" }, { en: "\"Hello!\" says the bird.", emoji: "🐦👋" }, { en: "They smile and play together.", emoji: "🐰🐦🎈" }],
     storyQ: { en: 'Who says hello?', zh: '谁在打招呼？', answerEn: 'bunny', options: [{ en: 'bunny', emoji: '🐰' }, { en: 'cat', emoji: '🐱' }, { en: 'fish', emoji: '🐟' }] },
     storyZh: '小兔子遇见小鸟，互相打招呼，一起玩。',
@@ -50,6 +55,7 @@ export const UNITS: Unit[] = [
     frame: 'I see ___.',
     chant: ['Red and blue, yellow too,', 'Green and pink, I see you!',
       'Orange, purple, what a rainbow!', 'Colors, colors, everywhere!'],
+    song: SONGS.colors,
     story: [{ en: "Bunny paints a rainbow.", emoji: "🐰🎨🌈" }, { en: "Red, orange, yellow, green.", emoji: "🔴🟠🟡🟢" }, { en: "Blue and purple too.", emoji: "🔵🟣" }, { en: "\"Wow, so pretty!\" says Bunny.", emoji: "🐰😍🌈" }],
     storyQ: { en: 'What does Bunny paint?', zh: '小兔子画了什么？', answerEn: 'rainbow', options: [{ en: 'rainbow', emoji: '🌈' }, { en: 'ball', emoji: '⚽' }, { en: 'hat', emoji: '🧢' }] },
     storyZh: '小兔子画了一道彩虹，认识各种颜色。',
@@ -67,6 +73,7 @@ export const UNITS: Unit[] = [
     frame: 'I see ___ apples.',
     chant: ['One, two, three, four, five,', 'Six, seven, eight, nine, ten!',
       'Count with me, clap, clap, clap!', 'Numbers are fun, again, again!'],
+    song: SONGS.numbers,
     story: [{ en: "Bunny has three apples.", emoji: "🐰🍎🍎🍎" }, { en: "One, two, three!", emoji: "1️⃣2️⃣3️⃣" }, { en: "Bird has five seeds.", emoji: "🐦🌰🌰🌰🌰🌰" }, { en: "One, two, three, four, five!", emoji: "1️⃣2️⃣3️⃣4️⃣5️⃣" }],
     storyQ: { en: 'How many apples?', zh: '有几个苹果？', answerEn: 'three', options: [{ en: 'three', emoji: '3️⃣' }, { en: 'five', emoji: '5️⃣' }, { en: 'ten', emoji: '🔟' }] },
     storyZh: '小兔子数苹果，小鸟数种子。',
@@ -84,6 +91,7 @@ export const UNITS: Unit[] = [
     frame: 'Touch your ___.',
     chant: ['Touch your head, touch your nose,', 'Touch your ears and touch your toes!',
       'Shake your hands, stamp your feet,', 'Wiggle, wiggle, what a treat!'],
+    song: SONGS.body,
     story: [{ en: "Bunny wakes up.", emoji: "🐰🌅" }, { en: "Touch your head. Touch your nose.", emoji: "🙆👃" }, { en: "Shake your hands. Stamp your feet.", emoji: "👐🦶" }, { en: "\"I am ready!\" says Bunny.", emoji: "🐰🎒" }],
     storyQ: { en: 'Touch your nose! Which one?', zh: '摸摸鼻子，是哪个？', answerEn: 'nose', options: [{ en: 'nose', emoji: '👃' }, { en: 'ear', emoji: '👂' }, { en: 'foot', emoji: '🦶' }] },
     storyZh: '小兔子起床活动身体，准备出门。',
@@ -102,6 +110,7 @@ export const UNITS: Unit[] = [
     frame: 'I love my ___.',
     chant: ['Mommy, daddy, I love you!', 'Grandma, grandpa, I love you!',
       'Sister, brother, baby too,', 'Family, family, I love you!'],
+    song: SONGS.family,
     story: [{ en: "Bunny is at home.", emoji: "🐰🏠" }, { en: "\"Hello, Mommy! Hello, Daddy!\"", emoji: "👩👨👋" }, { en: "Grandma gives Bunny a hug.", emoji: "👵🤗🐰" }, { en: "\"I love my family!\"", emoji: "🐰❤️🏠" }],
     storyQ: { en: 'Who gives Bunny a hug?', zh: '谁抱了小兔子？', answerEn: 'grandma', options: [{ en: 'grandma', emoji: '👵' }, { en: 'baby', emoji: '👶' }, { en: 'brother', emoji: '👦' }] },
     storyZh: '小兔子在家和家人拥抱。',
@@ -119,6 +128,7 @@ export const UNITS: Unit[] = [
     frame: "What's this? It's a ___.",
     chant: ['Rabbit, rabbit, hop, hop, hop!', 'Cat and dog, bird and fish,',
       'Duck says quack, elephant is big!', 'Animals, animals, I love you!'],
+    song: SONGS.animals,
     story: [{ en: "Bunny goes to the farm.", emoji: "🐰🚜" }, { en: "A cat, a dog, a duck!", emoji: "🐱🐶🦆" }, { en: "\"Quack, quack!\" says the duck.", emoji: "🦆💬" }, { en: "Bunny laughs and hops.", emoji: "🐰😂" }],
     storyQ: { en: 'Who says quack, quack?', zh: '谁在嘎嘎叫？', answerEn: 'duck', options: [{ en: 'duck', emoji: '🦆' }, { en: 'cat', emoji: '🐱' }, { en: 'dog', emoji: '🐶' }] },
     storyZh: '小兔子去农场，遇见猫、狗和鸭子。',
@@ -136,6 +146,7 @@ export const UNITS: Unit[] = [
     frame: 'I like ___.',
     chant: ['Apple, banana, yummy, yummy!', 'Milk and bread, in my tummy!',
       'Egg and rice, strawberry sweet,', 'I like, I like, time to eat!'],
+    song: SONGS.food,
     story: [{ en: "Bunny is hungry.", emoji: "🐰😋" }, { en: "\"I like apples. I like milk.\"", emoji: "🍎🥛" }, { en: "Yum, yum, yum!", emoji: "😋😋😋" }, { en: "\"Thank you!\" says Bunny.", emoji: "🐰🙏" }],
     storyQ: { en: 'What does Bunny like?', zh: '小兔子喜欢吃什么？', answerEn: 'apple', options: [{ en: 'apple', emoji: '🍎' }, { en: 'egg', emoji: '🥚' }, { en: 'bread', emoji: '🍞' }] },
     storyZh: '小兔子饿了，吃苹果喝牛奶，说谢谢。',
@@ -154,6 +165,7 @@ export const UNITS: Unit[] = [
     frame: 'This is my ___.',
     chant: ['Ball and doll, car and book,', 'Hat and shoes, take a look!',
       'This is mine, that is yours,', 'Play together, more and more!'],
+    song: SONGS.toys,
     story: [{ en: "Bunny has a red ball.", emoji: "🐰🔴⚽" }, { en: "\"This is my ball.\"", emoji: "⚽🐰" }, { en: "Bird has a blue hat.", emoji: "🐦🔵🧢" }, { en: "\"This is my hat.\" They play together.", emoji: "🐰🐦🎈" }],
     storyQ: { en: "What is Bunny's?", zh: '哪个是小兔子的？', answerEn: 'ball', options: [{ en: 'ball', emoji: '⚽' }, { en: 'hat', emoji: '🧢' }, { en: 'book', emoji: '📖' }] },
     storyZh: '小兔子有红球，小鸟有蓝帽子，一起玩。',
@@ -171,6 +183,7 @@ export const UNITS: Unit[] = [
     frame: '___ please!',
     chant: ['Stand up, sit down, jump, jump, jump!', 'Run, run, run, and stop!',
       'Listen, listen, look at me,', 'Do it, do it, one, two, three!'],
+    song: SONGS.commands,
     story: [{ en: "Teacher Bunny says, \"Stand up!\"", emoji: "👩‍🏫🐰🧍" }, { en: "All the animals stand up.", emoji: "🐱🐶🦆🧍" }, { en: "\"Jump! Run! Stop!\"", emoji: "🦘🏃✋" }, { en: "\"Great job!\" says Teacher Bunny.", emoji: "⭐🎉" }],
     storyQ: { en: 'Teacher says: Jump! Which one?', zh: '老师说跳，是哪个？', answerEn: 'jump', options: [{ en: 'jump', emoji: '🦘' }, { en: 'sit', emoji: '🪑' }, { en: 'sleep', emoji: '😴' }] },
     storyZh: '兔子老师发指令，小动物们一起做动作。',

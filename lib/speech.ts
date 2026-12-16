@@ -6,14 +6,15 @@
 // pass { interrupt: false } to chain after the current utterance.
 export type SpeakOptions = {
   rate?: number; interrupt?: boolean; onEnd?: () => void;
-  mode?: 'sing'; line?: number;
+  mode?: 'sing'; line?: number; song?: string;
   /** Preloaded audio object URL (internal, used by speakQueue). */
   src?: string;
 };
 
 export function ttsUrl(text: string, opts: SpeakOptions = {}): string {
-  const mode = opts.mode === 'sing' ? `&mode=sing&line=${opts.line ?? 0}` : '';
-  return `/api/tts?v=3&lang=en${mode}&text=${encodeURIComponent(text)}`;
+  const mode = opts.mode === 'sing'
+    ? `&mode=sing&line=${opts.line ?? 0}${opts.song ? `&song=${encodeURIComponent(opts.song)}` : ''}` : '';
+  return `/api/tts?v=4&lang=en${mode}&text=${encodeURIComponent(text)}`;
 }
 
 let currentAudio: HTMLAudioElement | null = null;
@@ -138,7 +139,7 @@ export function cancelSpeech(): void {
  *  fails instantly, lines never fast-forward. */
 export function speakQueue(
   lines: string[],
-  opts: { rate?: number; mode?: 'sing'; onLine?: (i: number) => void; onDone?: () => void } = {},
+  opts: { rate?: number; mode?: 'sing'; song?: string; onLine?: (i: number) => void; onDone?: () => void } = {},
 ): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -148,7 +149,7 @@ export function speakQueue(
   const preloads = lines.map((line, idx) => (async (): Promise<string | undefined> => {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const r = await fetch(ttsUrl(line, { mode: opts.mode, line: idx }));
+        const r = await fetch(ttsUrl(line, { mode: opts.mode, line: idx, song: opts.song }));
         if (!r.ok) continue;
         const blob = await r.blob();
         if (blob.size > 500) return URL.createObjectURL(blob);
@@ -176,7 +177,7 @@ export function speakQueue(
       const wait = Math.max(600, minMs - (Date.now() - started) + 600);
       timer = setTimeout(() => { void next(); }, wait);
     };
-    speak(line, { rate: opts.rate ?? 0.8, mode: opts.mode, line: idx, src, interrupt: idx === 0, onEnd: advance });
+    speak(line, { rate: opts.rate ?? 0.8, mode: opts.mode, line: idx, song: opts.song, src, interrupt: idx === 0, onEnd: advance });
   };
   void next();
   return () => { stopped = true; if (timer) clearTimeout(timer); cleanup(); cancelSpeech(); };
@@ -209,10 +210,51 @@ function tone(freq: number, start: number, dur: number, type: OscillatorType = '
   o.connect(g).connect(ac.destination);
   o.start(t); o.stop(t + dur + 0.05);
 }
-function piano(freq: number, start: number, dur = 0.55, vol = 0.055) {
-  tone(freq, start, dur, 'triangle', vol);
-  tone(freq * 2, start, dur * 0.6, 'sine', vol * 0.35);
-  tone(freq / 2, start, dur, 'sine', vol * 0.5);
+// Soft continuous accompaniment bus: one master gain through a low-pass
+// filter, created once. Every note of a line is scheduled in a single
+// lookahead pass against one absolute start time, so nothing depends on
+// timers firing on the main thread (the old per-note/clap scheduling
+// sounded staccato and "卡" on mobile).
+let singBus: GainNode | null = null;
+let singNodes: OscillatorNode[] = [];
+function accompanimentBus(ac: AudioContext): GainNode {
+  if (!singBus) {
+    singBus = ac.createGain();
+    singBus.gain.value = 1;
+    const lp = ac.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 1400; lp.Q.value = 0.4;
+    singBus.connect(lp).connect(ac.destination);
+  }
+  return singBus;
+}
+/** One legato note: slow attack, long overlapping release — no clicks. */
+function padNote(freq: number, startAt: number, dur: number, vol: number, type: OscillatorType = 'sine') {
+  const ac = audio(); if (!ac) return;
+  const o = ac.createOscillator(); const g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, startAt);
+  const attack = Math.min(0.45, dur * 0.35);
+  const release = Math.min(0.7, dur * 0.45);
+  g.gain.setValueAtTime(0, startAt);
+  g.gain.linearRampToValueAtTime(vol, startAt + attack);
+  g.gain.setValueAtTime(vol, Math.max(startAt + attack, startAt + dur - release));
+  g.gain.linearRampToValueAtTime(0, startAt + dur);
+  o.connect(g).connect(accompanimentBus(ac));
+  o.start(startAt); o.stop(startAt + dur + 0.05);
+  singNodes.push(o);
+  o.onended = () => { singNodes = singNodes.filter(n => n !== o); try { g.disconnect(); } catch { /* noop */ } };
+}
+/** Fade out and cancel any scheduled accompaniment (stop button / replay). */
+function stopSing() {
+  const ac = ctx; if (!ac || !singBus) { singNodes = []; return; }
+  const t = ac.currentTime;
+  try {
+    singBus.gain.cancelScheduledValues(t);
+    singBus.gain.setValueAtTime(singBus.gain.value, t);
+    singBus.gain.linearRampToValueAtTime(0, t + 0.15);
+    singBus.gain.setValueAtTime(1, t + 0.2);
+  } catch { /* noop */ }
+  const nodes = singNodes; singNodes = [];
+  nodes.forEach(n => { try { n.stop(t + 0.18); } catch { /* already stopped */ } });
 }
 
 // Same do-mi-sol contours the server sings (MELODIES in app/api/tts).
@@ -232,16 +274,35 @@ export const sfx = {
   fanfare: () => [523, 523, 523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.13, 0.32, 'triangle', 0.16)),
   beat: (accent = false) => tone(accent ? 1180 : 880, 0, 0.06, 'square', accent ? 0.05 : 0.03),
   clap: () => { tone(1500, 0, 0.05, 'square', 0.04); tone(1200, 0.04, 0.05, 'square', 0.035); },
-  /** Piano melody + claps under one sung chant line, quieter than voice. */
-  singLine: (line: number) => {
-    const melody = SING_MELODIES[((line % 4) + 4) % 4];
+  stopSing,
+  /** Soft pad + sparse legato melody under one sung chant line.
+   *  No claps/beat ticks; the whole line is scheduled at once (lookahead)
+   *  with overlapping envelopes, well under the voice. */
+  singLine: (line: number, notes?: number[], stepSec = 0.5) => {
+    const ac = audio(); if (!ac) return;
+    stopSing();
+    // Real song melody when provided (lib/songs.ts), else generic contour.
+    const melody = notes && notes.length ? notes : SING_MELODIES[((line % 4) + 4) % 4];
     const base = 523.25; // C5 do
-    const step = 0.62;
-    melody.forEach((st, i) => {
-      piano(base * Math.pow(2, st / 12), 0.25 + i * step, 0.6, 0.05);
-      if (i % 2 === 0) { tone(1500, 0.25 + i * step, 0.05, 'square', 0.025); }
+    const step = notes && notes.length ? stepSec : 0.62;
+    const t0 = ac.currentTime + 0.1; // single lookahead anchor for the line
+    const lineDur = step * melody.length + 0.8;
+    // Continuous chord pad: two slow chords per line (C -> G, resolving
+    // lines G -> C when the melody ends on do), low octave, very quiet,
+    // cross-fading envelopes — scheduled in one pass, no timers, no卡顿.
+    const C = [130.81, 196.0, 261.63, 329.63]; // C3 G3 C4 E4
+    const G = [98.0, 146.83, 196.0, 246.94];   // G2 D3 G3 B3
+    const F = [87.31, 130.81, 174.61, 220.0];  // F2 C3 F3 A3
+    const resolves = melody[melody.length - 1] === 0;
+    const chords = resolves ? [G, C] : (line % 2 === 1 ? [F, G] : [C, G]);
+    chords.forEach((chord, ci) => {
+      const startAt = t0 + ci * (lineDur / 2);
+      chord.forEach(f => padNote(f, startAt, lineDur / 2 + 0.9, 0.016, 'triangle'));
     });
-    piano(base / 2, 0.25, 1.2, 0.045); // bass do
-    piano(base * Math.pow(2, 7 / 12) / 2, 0.25 + 4 * step, 1.2, 0.04); // bass sol
+    // The actual tune, every note, legato with long overlap so notes melt
+    // into each other; soft sine well under the singing voice.
+    melody.forEach((st, i) => {
+      padNote(base * Math.pow(2, st / 12), t0 + 0.15 + i * step, step * 2.2, 0.03, 'sine');
+    });
   },
 };
