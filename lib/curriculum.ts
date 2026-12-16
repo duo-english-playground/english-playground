@@ -1,0 +1,232 @@
+// Curriculum design references (no copyrighted text copied):
+// CEFR Pre-A1 / Cambridge Young Learners Starters topics, Jolly Phonics sound
+// order, Khan Academy Kids early-literacy progression, TPR (Total Physical
+// Response). All chants, stories and dialogues below are original.
+
+export type Word = { id: string; en: string; zh: string; emoji: string; action?: string };
+export type Unit = {
+  id: string; titleZh: string; titleEn: string; emoji: string; color: string;
+  goalZh: string; words: Word[];
+  frame: string; // sentence frame with ___
+  chant: string[]; // original chant lines
+  story: string[]; // original mini story / scenario lines (English, simple)
+  storyZh: string;
+  tpr: { en: string; zh: string }[];
+  parentTipZh: string;
+};
+
+const w = (unit: string, en: string, zh: string, emoji: string, action?: string): Word =>
+  ({ id: `${unit}.${en.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, en, zh, emoji, action });
+
+export const UNITS: Unit[] = [
+  {
+    id: 'hello', titleZh: '打招呼', titleEn: 'Hello!', emoji: '👋', color: '#ff8fab',
+    goalZh: '能听懂问候，愿意挥手说 Hello，并说出名字和心情。',
+    words: [w('hello','hello','你好','👋','挥挥手'), w('bye-bye','再见','👋','挥手再见'),
+      w('happy','开心','😊','做开心的脸'), w('sad','难过','😢','做难过的脸'),
+      w('sleepy','困了','😴','假装睡觉'), w('friend','朋友','🧒','和朋友击掌'),
+      w('name','名字','🏷️','指指自己')],
+    frame: "Hello! I'm ___.",
+    chant: ['Hello, hello, wave your hand!', 'Hello, hello, I am your friend!',
+      'Happy, happy, smile, smile, smile!', 'Bye-bye, bye-bye, see you soon!'],
+    story: ['Bunny sees a little bird.', '"Hello!" says Bunny.', '"Hello!" says the bird.',
+      'They smile and play together.'],
+    storyZh: '小兔子遇见小鸟，互相打招呼，一起玩。',
+    tpr: [{ en: 'Wave your hand.', zh: '挥挥手' }, { en: 'Smile!', zh: '笑一个' },
+      { en: 'Clap your hands.', zh: '拍拍手' }, { en: 'Say bye-bye.', zh: '说再见' }],
+    parentTipZh: '回家进门时用 Hello 打招呼，问 “Are you happy?” 让孩子用表情或单词回答。',
+  },
+  {
+    id: 'colors', titleZh: '颜色', titleEn: 'Colors', emoji: '🌈', color: '#ffb703',
+    goalZh: '听辨 7 种颜色，能指认生活中的颜色。',
+    words: [w('colors','red','红色','🔴'), w('colors','blue','蓝色','🔵'),
+      w('colors','yellow','黄色','🟡'), w('colors','green','绿色','🟢'),
+      w('colors','pink','粉色','🌸'), w('colors','orange','橙色','🟠'),
+      w('colors','purple','紫色','🟣')],
+    frame: 'I see ___.',
+    chant: ['Red and blue, yellow too,', 'Green and pink, I see you!',
+      'Orange, purple, what a rainbow!', 'Colors, colors, everywhere!'],
+    story: ['Bunny paints a rainbow.', 'Red, orange, yellow, green.',
+      'Blue and purple too.', '"Wow, so pretty!" says Bunny.'],
+    storyZh: '小兔子画了一道彩虹，认识各种颜色。',
+    tpr: [{ en: 'Touch something red.', zh: '摸一摸红色的东西' },
+      { en: 'Point to blue.', zh: '指一指蓝色' },
+      { en: 'Jump like a rainbow.', zh: '像彩虹一样跳一跳' }],
+    parentTipZh: '散步时玩找颜色：说 “I see red!” 让孩子找红色的东西。',
+  },
+  {
+    id: 'numbers', titleZh: '数字 1–10', titleEn: 'Numbers', emoji: '🔢', color: '#4cc9f0',
+    goalZh: '能数 1–10，听数字做动作、数实物。',
+    words: ['one|一|1️⃣','two|二|2️⃣','three|三|3️⃣','four|四|4️⃣','five|五|5️⃣',
+      'six|六|6️⃣','seven|七|7️⃣','eight|八|8️⃣','nine|九|9️⃣','ten|十|🔟']
+      .map(s => { const [en, zh, e] = s.split('|'); return w('numbers', en, zh, e, `伸出手指 ${en}`); }),
+    frame: 'I see ___ apples.',
+    chant: ['One, two, three, four, five,', 'Six, seven, eight, nine, ten!',
+      'Count with me, clap, clap, clap!', 'Numbers are fun, again, again!'],
+    story: ['Bunny has three apples.', 'One, two, three!',
+      'Bird has five seeds.', 'One, two, three, four, five!'],
+    storyZh: '小兔子数苹果，小鸟数种子。',
+    tpr: [{ en: 'Clap three times.', zh: '拍手 3 下' }, { en: 'Jump five times.', zh: '跳 5 下' },
+      { en: 'Show me ten fingers.', zh: '伸出十根手指' }],
+    parentTipZh: '上下楼梯、吃水果时一起数数，数到几就拍几下手。',
+  },
+  {
+    id: 'body', titleZh: '身体与动作', titleEn: 'My Body', emoji: '🙌', color: '#80ed99',
+    goalZh: '听懂身体部位指令并做动作（TPR 核心单元）。',
+    words: [w('body','head','头','🙆','摸摸头'), w('body','nose','鼻子','👃','摸摸鼻子'),
+      w('body','eyes','眼睛','👀','眨眨眼'), w('body','ears','耳朵','👂','摸摸耳朵'),
+      w('body','hands','手','👐','摇摇手'), w('body','feet','脚','🦶','跺跺脚'),
+      w('body','tummy','肚子','🤰','摸摸肚子')],
+    frame: 'Touch your ___.',
+    chant: ['Touch your head, touch your nose,', 'Touch your ears and touch your toes!',
+      'Shake your hands, stamp your feet,', 'Wiggle, wiggle, what a treat!'],
+    story: ['Bunny wakes up.', 'Touch your head. Touch your nose.',
+      'Shake your hands. Stamp your feet.', '"I am ready!" says Bunny.'],
+    storyZh: '小兔子起床活动身体，准备出门。',
+    tpr: [{ en: 'Touch your head.', zh: '摸摸头' }, { en: 'Touch your nose.', zh: '摸摸鼻子' },
+      { en: 'Shake your hands.', zh: '摇摇手' }, { en: 'Stamp your feet.', zh: '跺跺脚' },
+      { en: 'Blink your eyes.', zh: '眨眨眼' }],
+    parentTipZh: '洗澡穿衣时说 Touch your nose / hands，让孩子边听边做。',
+  },
+  {
+    id: 'family', titleZh: '家人', titleEn: 'My Family', emoji: '🏠', color: '#f4a261',
+    goalZh: '能说出家人称呼，表达喜欢。',
+    words: [w('family','mummy','妈妈','👩'), w('family','daddy','爸爸','👨'),
+      w('family','grandma','奶奶/外婆','👵'), w('family','grandpa','爷爷/外公','👴'),
+      w('family','sister','姐妹','👧'), w('family','brother','兄弟','👦'),
+      w('family','baby','宝宝','👶')],
+    frame: 'I love ___.',
+    chant: ['Mummy, daddy, I love you!', 'Grandma, grandpa, I love you!',
+      'Sister, brother, baby too,', 'Family, family, I love you!'],
+    story: ['Bunny is at home.', '"Hello, Mummy! Hello, Daddy!"',
+      'Grandma gives Bunny a hug.', '"I love my family!"'],
+    storyZh: '小兔子在家和家人拥抱。',
+    tpr: [{ en: 'Give a big hug.', zh: '来个大拥抱' }, { en: 'Wave to Mummy.', zh: '向妈妈挥手' },
+      { en: 'Blow a kiss.', zh: '飞吻一个' }],
+    parentTipZh: '看全家福时指认：This is Mummy. I love Mummy.',
+  },
+  {
+    id: 'animals', titleZh: '动物', titleEn: 'Animals', emoji: '🐰', color: '#90e0a8',
+    goalZh: '认识常见动物，能模仿叫声和动作。',
+    words: [w('animals','rabbit','兔子','🐰','像兔子一样跳'), w('animals','cat','猫','🐱','学猫叫'),
+      w('animals','dog','狗','🐶','学狗叫'), w('animals','bird','鸟','🐦','扇动翅膀'),
+      w('animals','fish','鱼','🐟','像鱼一样游'), w('animals','duck','鸭子','🦆','学鸭子走路'),
+      w('animals','elephant','大象','🐘','甩长鼻子')],
+    frame: "What's this? It's a ___.",
+    chant: ['Rabbit, rabbit, hop, hop, hop!', 'Cat and dog, bird and fish,',
+      'Duck says quack, elephant is big!', 'Animals, animals, I love you!'],
+    story: ['Bunny goes to the farm.', 'A cat, a dog, a duck!',
+      '"Quack, quack!" says the duck.', 'Bunny laughs and hops.'],
+    storyZh: '小兔子去农场，遇见猫、狗和鸭子。',
+    tpr: [{ en: 'Hop like a rabbit.', zh: '像兔子一样跳' }, { en: 'Swim like a fish.', zh: '像鱼一样游' },
+      { en: 'Fly like a bird.', zh: '像鸟一样飞' }, { en: 'Walk like a duck.', zh: '像鸭子一样走' }],
+    parentTipZh: '读绘本或去公园时问 “What\'s this?” 让孩子说 It\'s a dog.',
+  },
+  {
+    id: 'food', titleZh: '食物', titleEn: 'Yummy Food', emoji: '🍎', color: '#ff9770',
+    goalZh: '认识常见食物，表达喜欢/想要。',
+    words: [w('food','apple','苹果','🍎'), w('food','banana','香蕉','🍌'),
+      w('food','milk','牛奶','🥛'), w('food','bread','面包','🍞'),
+      w('food','egg','鸡蛋','🥚'), w('food','rice','米饭','🍚'),
+      w('food','strawberry','草莓','🍓')],
+    frame: 'I like ___.',
+    chant: ['Apple, banana, yummy, yummy!', 'Milk and bread, in my tummy!',
+      'Egg and rice, strawberry sweet,', 'I like, I like, time to eat!'],
+    story: ['Bunny is hungry.', '"I like apples. I like milk."',
+      'Yum, yum, yum!', '"Thank you!" says Bunny.'],
+    storyZh: '小兔子饿了，吃苹果喝牛奶，说谢谢。',
+    tpr: [{ en: 'Pretend to eat an apple.', zh: '假装吃苹果' },
+      { en: 'Pretend to drink milk.', zh: '假装喝牛奶' },
+      { en: 'Rub your tummy. Yummy!', zh: '摸摸肚子，真好吃' }],
+    parentTipZh: '吃饭时问 “Do you like rice?” 让孩子答 Yes / I like rice.',
+  },
+  {
+    id: 'toys', titleZh: '玩具与衣物', titleEn: 'Toys & Clothes', emoji: '🧸', color: '#cdb4db',
+    goalZh: '认识玩具衣物，能说这是我的。',
+    words: [w('toys','ball','球','⚽'), w('toys','doll','娃娃','🪆'),
+      w('toys','car','小汽车','🚗'), w('toys','book','书','📖'),
+      w('toys','hat','帽子','🧢'), w('toys','shoes','鞋子','👟'),
+      w('toys','dress','裙子','👗')],
+    frame: 'This is my ___.',
+    chant: ['Ball and doll, car and book,', 'Hat and shoes, take a look!',
+      'This is mine, that is yours,', 'Play together, more and more!'],
+    story: ['Bunny has a red ball.', '"This is my ball."',
+      'Bird has a blue hat.', '"This is my hat." They play together.'],
+    storyZh: '小兔子有红球，小鸟有蓝帽子，一起玩。',
+    tpr: [{ en: 'Bounce the ball.', zh: '拍拍球' }, { en: 'Put on your hat.', zh: '戴上帽子' },
+      { en: 'Drive the car. Beep beep!', zh: '开小汽车，嘀嘀' }],
+    parentTipZh: '收拾玩具时说 This is my ball，让孩子把玩具放回原处。',
+  },
+  {
+    id: 'commands', titleZh: '日常指令', titleEn: 'Do It!', emoji: '⭐', color: '#ffd166',
+    goalZh: '听懂日常指令并行动，为幼儿园课堂做准备。',
+    words: [w('commands','stand up','站起来','🧍','站起来'), w('commands','sit down','坐下','🪑','坐下'),
+      w('commands','jump','跳','🦘','跳一跳'), w('commands','run','跑','🏃','原地跑'),
+      w('commands','stop','停','✋','停住不动'), w('commands','listen','听','👂','竖起耳朵听'),
+      w('commands','look','看','👀','仔细看')],
+    frame: '___ please!',
+    chant: ['Stand up, sit down, jump, jump, jump!', 'Run, run, run, and stop!',
+      'Listen, listen, look at me,', 'Do it, do it, one, two, three!'],
+    story: ['Teacher Bunny says, "Stand up!"', 'All the animals stand up.',
+      '"Jump! Run! Stop!"', '"Great job!" says Teacher Bunny.'],
+    storyZh: '兔子老师发指令，小动物们一起做动作。',
+    tpr: [{ en: 'Stand up.', zh: '站起来' }, { en: 'Sit down.', zh: '坐下' },
+      { en: 'Jump!', zh: '跳' }, { en: 'Run!', zh: '跑' }, { en: 'Stop!', zh: '停' },
+      { en: 'Listen!', zh: '听' }],
+    parentTipZh: '玩 Simon Says 简化版：只说指令，孩子做对就击掌。',
+  },
+];
+
+// ---- Phonics line: phonological awareness first, then letter sounds ----
+export type PhonicsSound = { id: string; letter: string; sound: string; word: string; emoji: string; actionZh: string };
+export const PHONICS_GROUPS: { id: string; titleZh: string; sounds: PhonicsSound[]; blends: string[] }[] = [
+  {
+    id: 'phonics.1', titleZh: '第一组 s a t i p n',
+    sounds: [
+      { id: 'ph.s', letter: 's', sound: 'sss', word: 'sun', emoji: '☀️', actionZh: '像蛇一样扭动，发出 sss' },
+      { id: 'ph.a', letter: 'a', sound: 'a', word: 'apple', emoji: '🍎', actionZh: '张大嘴巴，短促的 a' },
+      { id: 'ph.t', letter: 't', sound: 't', word: 'top', emoji: '🔝', actionZh: '像敲鼓一样 t t t' },
+      { id: 'ph.i', letter: 'i', sound: 'i', word: 'insect', emoji: '🐜', actionZh: '手指捏小虫，i i i' },
+      { id: 'ph.p', letter: 'p', sound: 'p', word: 'pig', emoji: '🐷', actionZh: '吹蜡烛一样 p p p' },
+      { id: 'ph.n', letter: 'n', sound: 'nnn', word: 'nose', emoji: '👃', actionZh: '摸鼻子，nnn' },
+    ],
+    blends: ['sat', 'pin', 'tap', 'nap', 'pat', 'tin'],
+  },
+  {
+    id: 'phonics.2', titleZh: '第二组 c k e h r m d',
+    sounds: [
+      { id: 'ph.c', letter: 'c', sound: 'c', word: 'cat', emoji: '🐱', actionZh: '咳嗽一样短促的 c' },
+      { id: 'ph.k', letter: 'k', sound: 'k', word: 'kite', emoji: '🪁', actionZh: '和 c 一样的音' },
+      { id: 'ph.e', letter: 'e', sound: 'e', word: 'egg', emoji: '🥚', actionZh: '短促的 e' },
+      { id: 'ph.h', letter: 'h', sound: 'h', word: 'hat', emoji: '🧢', actionZh: '哈气 h h h' },
+      { id: 'ph.r', letter: 'r', sound: 'rrr', word: 'rabbit', emoji: '🐰', actionZh: '小狗低吼 rrr' },
+      { id: 'ph.m', letter: 'm', sound: 'mmm', word: 'mummy', emoji: '👩', actionZh: '吃到好吃的 mmm' },
+      { id: 'ph.d', letter: 'd', sound: 'd', word: 'dog', emoji: '🐶', actionZh: '敲门 d d d' },
+    ],
+    blends: ['cat', 'red', 'hen', 'map', 'bed', 'sit'],
+  },
+  {
+    id: 'phonics.3', titleZh: '第三组 g o u l f b',
+    sounds: [
+      { id: 'ph.g', letter: 'g', sound: 'g', word: 'goat', emoji: '🐐', actionZh: '喉咙里短促的 g' },
+      { id: 'ph.o', letter: 'o', sound: 'o', word: 'orange', emoji: '🍊', actionZh: '嘴巴圆圆的 o' },
+      { id: 'ph.u', letter: 'u', sound: 'u', word: 'umbrella', emoji: '☂️', actionZh: '短促的 u' },
+      { id: 'ph.l', letter: 'l', sound: 'lll', word: 'leg', emoji: '🦵', actionZh: '舌尖顶上颚 lll' },
+      { id: 'ph.f', letter: 'f', sound: 'fff', word: 'fish', emoji: '🐟', actionZh: '吹气 fff' },
+      { id: 'ph.b', letter: 'b', sound: 'b', word: 'ball', emoji: '⚽', actionZh: '拍球 b b b' },
+    ],
+    blends: ['dog', 'sun', 'bus', 'fun', 'top', 'cup'],
+  },
+];
+
+export const AWARENESS_GAMES = [
+  { id: 'aware.rhyme', titleZh: '押韵游戏', descZh: '听一听，cat 和 hat 结尾像不像？拍手选出押韵的词。',
+    pairs: [['cat', 'hat'], ['sun', 'run'], ['pig', 'big'], ['dog', 'frog']] },
+  { id: 'aware.first', titleZh: '首音游戏', descZh: '哪个词是 sss 开头的？sun 还是 pig？',
+    pairs: [['sun', 'pig'], ['cat', 'dog'], ['fish', 'ball'], ['apple', 'egg']] },
+  { id: 'aware.syllable', titleZh: '音节拍手', descZh: '边拍手边说：rab-bit（2下）、el-e-phant（3下）、ba-na-na（3下）。',
+    pairs: [['rabbit', '2'], ['elephant', '3'], ['banana', '3'], ['cat', '1']] },
+];
+
+export const ALL_WORDS: Word[] = UNITS.flatMap(u => u.words);
+export const wordById = (id: string) => ALL_WORDS.find(x => x.id === id);
