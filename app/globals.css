@@ -1,0 +1,23 @@
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(180deg,#fff7e6,#ffeef6);color:#333}
+main{max-width:860px;margin:0 auto;padding:16px}
+header{display:flex;gap:14px;align-items:center}.mascot{font-size:64px}
+h1{margin:0;font-size:34px}header p{margin:4px 0;color:#666}
+.card{background:#fff;border-radius:24px;padding:20px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin:16px 0}
+.hero{text-align:center}.frame{font-size:20px;font-weight:700;color:#e05a8a}.big-frame{font-size:30px}
+button{font:inherit;border:0;border-radius:16px;padding:12px 18px;background:#ffe3ee;cursor:pointer;min-height:52px}
+button:active{transform:scale(.97)}button:disabled{opacity:.4}
+.big{background:#ff8fab;color:#fff;font-size:22px;font-weight:800;padding:16px 28px;border-radius:999px;margin:8px}
+.big.alt{background:#4cc9f0}.link{background:none;color:#e05a8a;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:12px 0}
+.unit{display:flex;flex-direction:column;gap:2px;align-items:center;padding:18px;color:#333}
+.unitEmoji{font-size:44px}.wordCard{display:flex;flex-direction:column;align-items:center;gap:4px;background:#fff7e6;padding:18px;font-size:18px}
+.wordCard span{font-size:64px}.wordCard.static{margin:12px auto;max-width:260px}
+.row{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;margin:12px 0}
+.center{text-align:center}.chant{font-size:22px;font-weight:700;margin:6px}
+.steps{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.steps span{background:#eee;border-radius:999px;padding:6px 10px;font-size:13px}
+.steps span.on{background:#ff8fab;color:#fff;font-weight:800}.steps span.done{background:#c8f7c5}
+.tpr{display:block;width:100%;margin:8px 0;font-size:20px;font-weight:700}.tpr small{display:block;color:#777;font-weight:400}
+.small{color:#888;font-size:13px}.msg{text-align:center;font-weight:700}.stars{font-size:56px;margin:8px}
+.chip{margin:4px;background:#e3f6ff;font-weight:800}input{font:inherit;padding:12px;border:2px solid #ffd6e7;border-radius:14px;min-width:220px}
+footer{text-align:center;color:#999;padding:20px}.small-grid{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
+audio{display:block;margin:10px auto}
