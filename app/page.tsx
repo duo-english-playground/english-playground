@@ -328,7 +328,7 @@ export default function Page() {
 type Bump = (id: string, p: Parameters<typeof touchItem>[2]) => void;
 type Mutate = (fn: (d: ProgressData) => ProgressData) => void;
 const GATE_HINT = [
-  '听完 Chant 或读完绘本并答对小问题，就能下一步啦',
+  '听完儿歌或读完绘本并答对小问题，就能下一步啦',
   '把每个词都点一点听一听',
   '跟读 2 个词就可以啦',
   '跟着做 2 个动作',
@@ -548,7 +548,6 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
   const [wrongOpts, setWrongOpts] = useState<string[]>([]);
   const [answered, setAnswered] = useState(false);
   const stopRef = useRef<(() => void) | null>(null);
-  const beatRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const doneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pages = storyPages(unit);
   const q = unit.storyQ;
@@ -568,23 +567,23 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
 
   const stopChant = useCallback(() => {
     stopRef.current?.(); stopRef.current = null;
-    if (beatRef.current) clearInterval(beatRef.current);
+    sfx.stopSing();
     if (doneTimerRef.current) clearTimeout(doneTimerRef.current);
-    beatRef.current = null; doneTimerRef.current = null;
+    doneTimerRef.current = null;
     setPlaying(false); setActiveLine(-1);
   }, []);
   useEffect(() => stopChant, [stopChant]);
 
+  const song = unit.song;
+  const songLines = song ? song.lines.map(l => l.text) : unit.chant;
   const playChant = () => {
     stopChant(); setPlaying(true);
-    stopRef.current = speakQueue(unit.chant, {
-      rate: 0.85, mode: 'sing',
-      onLine: (i) => { setActiveLine(i); sfx.singLine(i); },
+    stopRef.current = speakQueue(songLines, {
+      rate: 0.85, mode: 'sing', song: song?.id,
+      onLine: (i) => { setActiveLine(i); sfx.singLine(i, song?.lines[i]?.notes, song?.step); },
       onDone: () => {
         // Last line has fully sung; keep it highlighted a beat before
         // settling, so celebrate never talks over the ending.
-        if (beatRef.current) clearInterval(beatRef.current);
-        beatRef.current = null;
         doneTimerRef.current = setTimeout(() => {
           doneTimerRef.current = null;
           stopRef.current = null;
@@ -599,16 +598,17 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
   return (
     <div className="center">
       <div className="row tabs">
-        <button className={tab === 'chant' ? 'tab on' : 'tab'} onClick={() => setTab('chant')}>🎵 Chant 儿歌</button>
+        <button className={tab === 'chant' ? 'tab on' : 'tab'} onClick={() => setTab('chant')}>🎵 儿歌</button>
         <button className={tab === 'story' ? 'tab on' : 'tab'} onClick={() => { stopChant(); setTab('story'); }}>📖 绘本故事</button>
       </div>
       {tab === 'chant' && (<>
-        <p>跟着节拍拍手唱！👏</p>
-        {unit.chant.map((l, i) =>
-          <p key={l} className={`chant ${i === activeLine ? 'chant-on' : ''}`}>{l}</p>)}
+        {song && <p className="song-title">🎶 {song.titleEn}<br /><small>{song.titleZh}</small></p>}
+        <p>跟着一起唱，拍拍手！👏</p>
+        {songLines.map((l, i) =>
+          <p key={`${i}-${l}`} className={`chant ${i === activeLine ? 'chant-on' : ''}`}>{l}</p>)}
         {playing
           ? <button className="big alt" onClick={stopChant}>⏹ 停</button>
-          : <button className="big" onClick={playChant}>▶ 跟着节拍唱</button>}
+          : <button className="big" onClick={playChant}>▶ 唱儿歌</button>}
       </>)}
       {tab === 'story' && (<>
         {page < pages.length ? (<>
