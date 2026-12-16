@@ -804,7 +804,7 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
           <div className="song-video">
             <iframe
               key={videoKey}
-              src={`https://player.bilibili.com/player.html?bvid=BV1AK4y1L77Y&page=${song.bilibiliPage}&autoplay=0&danmaku=0`}
+              src={`https://player.bilibili.com/player.html?bvid=BV1AK4y1L77Y&cid=${song.bilibiliCid}&page=${song.bilibiliPage}&autoplay=0&danmaku=0`}
               title={`${song.titleEn} 真人儿歌视频`}
               loading="lazy"
               allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
