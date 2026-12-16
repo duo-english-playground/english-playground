@@ -537,7 +537,7 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
   );
 }
 
-/** Step 0: chant with beat + line highlight, and a tap-through picture book. */
+/** Step 0: real human nursery-song video (Bilibili) + lyrics, and a tap-through picture book. */
 function WarmUp({ unit, onDone, celebrate, encourage }: {
   unit: Unit; onDone: () => void; celebrate: () => void; encourage: () => void;
 }) {
@@ -567,7 +567,6 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
 
   const stopChant = useCallback(() => {
     stopRef.current?.(); stopRef.current = null;
-    sfx.stopSing();
     if (doneTimerRef.current) clearTimeout(doneTimerRef.current);
     doneTimerRef.current = null;
     setPlaying(false); setActiveLine(-1);
@@ -576,23 +575,33 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
 
   const song = unit.song;
   const songLines = song ? song.lines.map(l => l.text) : unit.chant;
-  const playChant = () => {
+  const [videoReady, setVideoReady] = useState(false);
+  const [videoSlow, setVideoSlow] = useState(false);
+  const [listened, setListened] = useState(false);
+  // If the Bilibili player hasn't loaded in 8s, show the fallback hint
+  // (lyrics + clear read-aloud below still work without the video).
+  useEffect(() => {
+    if (tab !== 'chant' || videoReady) return;
+    const t = setTimeout(() => setVideoSlow(true), 8000);
+    return () => clearTimeout(t);
+  }, [tab, videoReady]);
+  /** Fallback / follow-along: clear human reading, line by line.
+   *  No pitch shifting — that sounded strange. */
+  const readLyrics = () => {
     stopChant(); setPlaying(true);
     stopRef.current = speakQueue(songLines, {
-      rate: 0.85, mode: 'sing', song: song?.id,
-      onLine: (i) => { setActiveLine(i); }, // accompaniment is scheduled inside speakQueue, synced to the voice
+      rate: 0.85,
+      onLine: (i) => { setActiveLine(i); },
       onDone: () => {
-        // Last line has fully sung; keep it highlighted a beat before
-        // settling, so celebrate never talks over the ending.
         doneTimerRef.current = setTimeout(() => {
           doneTimerRef.current = null;
           stopRef.current = null;
-          setPlaying(false); setActiveLine(-1);
-          onDone(); celebrate();
-        }, 900);
+          setPlaying(false); setActiveLine(-1); setListened(true);
+        }, 600);
       },
     });
   };
+  const finishSong = () => { stopChant(); setListened(true); onDone(); celebrate(); };
   const readPage = (i: number) => { sfx.pop(); speak(pages[i].en, { rate: 0.8 }); };
 
   return (
@@ -602,13 +611,35 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
         <button className={tab === 'story' ? 'tab on' : 'tab'} onClick={() => { stopChant(); setTab('story'); }}>📖 绘本故事</button>
       </div>
       {tab === 'chant' && (<>
-        {song && <p className="song-title">🎶 {song.titleEn}<br /><small>{song.titleZh}</small></p>}
-        <p>跟着一起唱，拍拍手！👏</p>
+        {song && <p className="song-title">🎶 {song.titleEn}<br /><small>{song.titleZh} · 真人儿歌视频</small></p>}
+        {song && (
+          <div className="song-video">
+            <iframe
+              src={`https://player.bilibili.com/player.html?bvid=BV1AK4y1L77Y&page=${song.bilibiliPage}&autoplay=0&danmaku=0`}
+              title={`${song.titleEn} 真人儿歌视频`}
+              loading="lazy"
+              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              allowFullScreen
+              referrerPolicy="no-referrer-when-downgrade"
+              onLoad={() => { setVideoReady(true); setVideoSlow(false); }}
+            />
+          </div>
+        )}
+        <p>点视频播放，跟着真人一起唱，拍拍手！👏</p>
+        {videoSlow && !videoReady && (
+          <p className="msg">📺 视频加载有点慢，没关系——点下面的歌词跟读，或者点「跟读歌词」听清晰朗读。</p>
+        )}
         {songLines.map((l, i) =>
-          <p key={`${i}-${l}`} className={`chant ${i === activeLine ? 'chant-on' : ''}`}>{l}</p>)}
-        {playing
-          ? <button className="big alt" onClick={stopChant}>⏹ 停</button>
-          : <button className="big" onClick={playChant}>▶ 唱儿歌</button>}
+          <button key={`${i}-${l}`} type="button"
+            className={`chant chant-line ${i === activeLine ? 'chant-on' : ''}`}
+            onClick={() => { sfx.pop(); setActiveLine(i); speak(l, { rate: 0.85 }); }}
+            aria-label={`听这一行：${l}`}>{l} 🔊</button>)}
+        <div className="row song-actions">
+          {playing
+            ? <button className="big alt" onClick={stopChant}>⏹ 停</button>
+            : <button className="big alt" onClick={readLyrics}>🔊 跟读歌词</button>}
+          <button className="big" onClick={finishSong}>{listened ? '✅ 我听完啦' : '🎧 我听完啦'}</button>
+        </div>
       </>)}
       {tab === 'story' && (<>
         {page < pages.length ? (<>

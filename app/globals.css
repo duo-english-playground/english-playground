@@ -322,3 +322,20 @@ footer{text-align:center;color:#999;font-size:14px;padding:16px 8px calc(8px + e
 @media (prefers-reduced-motion: reduce){.hint-pulse{animation:none}}
 .song-title{font-size:20px;font-weight:800;line-height:1.35;margin:8px 0 2px}
 .song-title small{font-size:15px;font-weight:600;opacity:.75}
+
+/* ---- Real human nursery-song video (Bilibili embed, 16:9) ---- */
+.song-video{
+  position:relative;width:100%;max-width:640px;margin:10px auto;
+  aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#000;
+  box-shadow:0 6px 24px rgba(0,0,0,.15);
+}
+.song-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+.chant-line{
+  display:block;width:100%;max-width:640px;margin:6px auto;min-height:56px;
+  background:#fff7e6;color:#333;cursor:pointer;text-align:center;
+  touch-action:manipulation;user-select:none;-webkit-user-select:none;
+}
+.chant-line:active{transform:scale(.98)}
+.song-actions{flex-wrap:wrap;justify-content:center;gap:10px;margin-top:12px}
+.song-actions .big{flex:1 1 160px;max-width:300px}
+@media (max-width:374px){.chant{font-size:20px}.song-video{border-radius:14px}}
