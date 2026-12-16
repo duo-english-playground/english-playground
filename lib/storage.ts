@@ -120,7 +120,9 @@ export function mergeProgress(a: ProgressData, b: ProgressData): ProgressData {
       listenCorrect: Math.max(cur.listenCorrect, p.listenCorrect),
       listenWrong: Math.max(cur.listenWrong, p.listenWrong),
       lastSeenAt: Math.max(cur.lastSeenAt, p.lastSeenAt),
-      nextReviewAt: Math.max(cur.nextReviewAt, p.nextReviewAt),
+      // Review time follows the newest attempt: a later wrong answer
+      // (review tomorrow) must not be overridden by an older 7-day push.
+      nextReviewAt: newer.nextReviewAt,
       updatedAt: Math.max(cur.updatedAt, p.updatedAt),
     };
     merged.state = deriveState(merged);
@@ -153,9 +155,26 @@ export function normalizeProgress(raw: unknown): ProgressData {
   if (!raw || typeof raw !== 'object') return emptyProgress();
   const r = raw as ProgressData;
   const { syncCode: _legacy, ...rest } = r as ProgressData & { syncCode?: string };
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const items: Record<string, ItemProgress> = {};
+  for (const [id, rawItem] of Object.entries(r.items ?? {})) {
+    if (!rawItem || typeof rawItem !== 'object') continue;
+    const it = rawItem as ItemProgress;
+    const clean: ItemProgress = {
+      ...it, id,
+      heard: num(it.heard), repeated: num(it.repeated),
+      listenCorrect: num(it.listenCorrect), listenWrong: num(it.listenWrong),
+      lastSeenAt: num(it.lastSeenAt), nextReviewAt: num(it.nextReviewAt),
+      updatedAt: num(it.updatedAt),
+      state: 'new',
+    };
+    clean.state = deriveState(clean);
+    items[id] = clean;
+  }
   return {
     ...emptyProgress(), ...rest,
-    items: r.items ?? {}, lessonsDone: r.lessonsDone ?? {},
+    stars: num(r.stars),
+    items, lessonsDone: r.lessonsDone ?? {},
     gameStats: Object.assign({ played: 0, firstTryCorrect: 0 }, r.gameStats ?? {}),
     stickers: r.stickers ?? [], badges: r.badges ?? [],
     studyDates: r.studyDates ?? [], lessonCompletions: r.lessonCompletions ?? {},
@@ -188,7 +207,7 @@ export class SyncError extends Error {
 async function parseError(r: Response): Promise<SyncError> {
   const j = await r.json().catch(() => null);
   if (j?.code === 'DB_NOT_CONFIGURED')
-    return new SyncError('云端数据库未配置（缺少 DATABASE_URL），进度暂时无法保存', 'unconfigured');
+    return new SyncError('云端数据库未配置，进度暂时无法保存', 'unconfigured');
   return new SyncError(j?.error ?? `云端保存失败（HTTP ${r.status}）`, 'server');
 }
 /** Load progress for a sync code. Returns null when no profile exists yet. */

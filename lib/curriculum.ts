@@ -30,7 +30,7 @@ export const UNITS: Unit[] = [
   {
     id: 'hello', titleZh: '打招呼', titleEn: 'Hello!', emoji: '👋', color: '#ff8fab',
     goalZh: '能听懂问候，愿意挥手说 Hello，并说出名字和心情。',
-    words: [w('hello','hello','你好','👋','挥挥手'), w('hello','bye-bye','再见','👋','挥手再见'),
+    words: [w('hello','hello','你好','👋','挥挥手'), w('hello','bye-bye','再见','🙋','挥手再见'),
       w('hello','happy','开心','😊','做开心的脸'), w('hello','sad','难过','😢','做难过的脸'),
       w('hello','sleepy','困了','😴','假装睡觉'), w('hello','friend','朋友','🧒','和朋友击掌'),
       w('hello','name','名字','🏷️','指指自己')],
@@ -302,7 +302,7 @@ export const PHONICS_GROUPS: { id: string; titleZh: string; sounds: PhonicsSound
       { id: 'ph.m', letter: 'm', sound: 'mmm', word: 'mommy', emoji: '👩', actionZh: '吃到好吃的 mmm' },
       { id: 'ph.d', letter: 'd', sound: 'd', word: 'dog', emoji: '🐶', actionZh: '敲门 d d d' },
     ],
-    blends: ['cat', 'red', 'hen', 'map', 'bed', 'sit'],
+    blends: ['cat', 'red', 'hen', 'map', 'pen', 'kid'],
   },
   {
     id: 'phonics.3', titleZh: '第三组 g o u l f b',
@@ -380,14 +380,22 @@ export function frameFillers(unit: Unit): FrameFiller[] {
       return unit.words.map(x => ff(unit, x.en));
   }
 }
-/** Split a unit into small lessons of 3-4 new words (mainstream pacing). */
+/** Split a unit into small lessons of 3-4 new words (mainstream pacing).
+ *  Distributed evenly: 10 words -> 4/3/3, never a leftover 2-word lesson. */
 export function subLessons(unit: Unit): Word[][] {
   const words = unit.words;
   if (words.length <= 4) return [words];
   const parts = Math.ceil(words.length / 4);
-  const size = Math.ceil(words.length / parts);
-  return Array.from({ length: parts }, (_, i) => words.slice(i * size, (i + 1) * size))
-    .filter(g => g.length > 0);
+  const base = Math.floor(words.length / parts);
+  const extra = words.length % parts;
+  const out: Word[][] = [];
+  let i = 0;
+  for (let p = 0; p < parts; p++) {
+    const size = base + (p < extra ? 1 : 0);
+    out.push(words.slice(i, i + size));
+    i += size;
+  }
+  return out.filter(g => g.length > 0);
 }
 export const storyPages = (unit: Unit): { en: string; emoji: string }[] =>
   unit.story.map(l => typeof l === 'string' ? { en: l, emoji: unit.emoji } : l);

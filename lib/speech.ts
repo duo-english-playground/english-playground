@@ -31,14 +31,18 @@ async function fetchAudioBlob(text: string, retry = false): Promise<string | und
       clearTimeout(killer);
       if (!r.ok) continue;
       const blob = await r.blob();
-      if (blob.size > 300) return URL.createObjectURL(blob);
+      if (blob.size > 100) return URL.createObjectURL(blob);
     } catch { /* timeout/network: retry once when asked */ }
   }
   return undefined;
 }
 
 function cachePut(text: string, url: string) {
-  if (audioCache.size >= CACHE_MAX) {
+  const existing = audioCache.get(text);
+  if (existing && existing !== url) {
+    try { URL.revokeObjectURL(existing); } catch { /* noop */ }
+  }
+  if (!existing && audioCache.size >= CACHE_MAX) {
     const oldest = audioCache.keys().next().value;
     if (oldest !== undefined) {
       const old = audioCache.get(oldest);
@@ -49,19 +53,43 @@ function cachePut(text: string, url: string) {
   audioCache.set(text, url);
 }
 
-/** Preload pronunciation audio for texts (deduped, parallel, silent). */
-export function preloadSpeech(texts: Iterable<string>): void {
+/** Preload pronunciation audio for texts (deduped, silent).
+ *  Concurrency is capped: a lesson preloads ~44 texts, and firing them
+ *  all at once saturates the browser's per-host connections so the
+ *  first word the child taps waits behind story/song audio. Texts are
+ *  queued in call order (lesson words first), 4 at a time. */
+const PRELOAD_CONCURRENCY = 4;
+let preloadActive = 0;
+const preloadQueue: Array<() => void> = [];
+function pumpPreload() {
+  while (preloadActive < PRELOAD_CONCURRENCY && preloadQueue.length) {
+    const job = preloadQueue.shift()!;
+    preloadActive++;
+    job();
+  }
+}
+export function preloadSpeech(texts: Iterable<string>, priority = false): void {
   if (typeof window === 'undefined') return;
+  const queued: Array<() => void> = [];
   for (const raw of texts) {
     const text = raw?.trim();
     if (!text || audioCache.has(text) || audioPending.has(text)) continue;
-    const job = fetchAudioBlob(text, true).then(url => {
-      audioPending.delete(text);
-      if (url) cachePut(text, url);
-      return url;
-    });
+    let resolveJob!: (url: string | undefined) => void;
+    const job = new Promise<string | undefined>(res => { resolveJob = res; });
     audioPending.set(text, job);
+    queued.push(() => {
+      fetchAudioBlob(text, true).then(url => {
+        audioPending.delete(text);
+        if (url) cachePut(text, url);
+        preloadActive--;
+        resolveJob(url);
+        pumpPreload();
+      });
+    });
   }
+  if (priority) preloadQueue.unshift(...queued);
+  else preloadQueue.push(...queued);
+  pumpPreload();
 }
 
 let currentAudio: HTMLAudioElement | null = null;
@@ -220,7 +248,7 @@ export function speakQueue(
   let i = 0;
   // Preload every line up front (parallel, one retry each) so the last
   // line is never waiting on / failing its network fetch when reached.
-  preloadSpeech(lines);
+  preloadSpeech(lines, true);
   const preloads = lines.map(line => audioPending.get(line)
     ?? Promise.resolve(audioCache.get(line)));
   const cleanup = () => { /* shared cache owns the blob URLs */ };
