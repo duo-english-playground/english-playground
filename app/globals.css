@@ -213,16 +213,21 @@ footer{text-align:center;color:#999;font-size:14px;padding:16px 8px calc(8px + e
 .confetti{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:50}
 .confetti span{position:absolute;top:-8vh;animation:fall linear forwards}
 @keyframes fall{0%{transform:translateY(0) rotate(0)}100%{transform:translateY(115vh) rotate(340deg);opacity:.9}}
-.lesson-head{display:flex;gap:12px;align-items:center}
+.lesson-head{display:flex;gap:12px;align-items:flex-start}
 .lesson-head h2{margin:4px 0}
-.mascot-wrap{position:relative;flex:0 0 auto;text-align:center}
+.lesson-head>div:last-child{flex:1 1 auto;min-width:0}
+/* Bubble sits under the mascot in normal flow, so it can never cover the title. */
+.mascot-wrap{
+  flex:0 0 auto;text-align:center;width:104px;
+  display:flex;flex-direction:column;align-items:center;gap:2px;
+}
 .big-mascot{font-size:64px}
 .bounce{animation:bounce .7s ease}
 @keyframes bounce{0%,100%{transform:translateY(0)}30%{transform:translateY(-18px) rotate(-6deg)}55%{transform:translateY(0)}75%{transform:translateY(-9px) rotate(5deg)}}
 .bubble{
-  position:absolute;left:78%;top:-6px;white-space:nowrap;z-index:2;
-  background:#fff;border:2px solid #ffd6e7;border-radius:999px;
-  padding:4px 12px;font-weight:800;font-size:15px;color:#e05a8a;
+  max-width:104px;white-space:normal;overflow-wrap:break-word;line-height:1.25;
+  background:#fff;border:2px solid #ffd6e7;border-radius:16px;
+  padding:4px 10px;font-weight:800;font-size:14px;color:#e05a8a;
   box-shadow:0 3px 10px rgba(0,0,0,.1);animation:pop-in .3s ease;
 }
 @keyframes pop-in{0%{transform:scale(.6)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
@@ -299,7 +304,8 @@ footer{text-align:center;color:#999;font-size:14px;padding:16px 8px calc(8px + e
   .stickers{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
   .sticker span{font-size:28px}
   .big-mascot{font-size:52px}
-  .bubble{font-size:13px;padding:3px 9px}
+  .mascot-wrap{width:88px}
+  .bubble{font-size:13px;padding:3px 8px;max-width:88px}
   .count-item{font-size:46px;min-width:72px;min-height:84px}
 }
 @media (min-width:768px){

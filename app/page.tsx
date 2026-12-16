@@ -16,6 +16,47 @@ const STEPS = ['热身', '听词点图', '跟读', '动作指令', '玩游戏', 
 const PRAISE = ['Great job!', 'Well done!', 'Super!', 'You did it!', 'Wonderful!', 'High five!'];
 const shuffle = <T,>(a: T[]) => [...a].sort(() => Math.random() - 0.5);
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+/** A word usable as a picture-game option: English word face + a real emoji
+ *  (not a Chinese action phrase sitting in the emoji field). */
+const isPictureWord = (w: Word) =>
+  /^[A-Za-z][A-Za-z -]*$/.test(w.en) && !!w.emoji && !/[A-Za-z\u4e00-\u9fff]/.test(w.emoji);
+/** Build game options that always contain the target exactly once, with no
+ *  duplicate id / English word / emoji (e.g. hello vs bye-bye, both 👋, must
+ *  never appear together — the child cannot tell them apart). Distractors
+ *  prefer the current sub-lesson, then the same unit, then other units. */
+function buildOptions(target: Word, pools: Word[][], count = 3): Word[] {
+  const seen = new Set([target.id, target.en.toLowerCase(), target.emoji]);
+  const options = [target];
+  for (const pool of [...pools, ALL_WORDS]) {
+    for (const w of shuffle(pool)) {
+      if (options.length >= count) break;
+      if (!isPictureWord(w)) continue;
+      const keys = [w.id, w.en.toLowerCase(), w.emoji];
+      if (keys.some(k => seen.has(k))) continue;
+      keys.forEach(k => seen.add(k));
+      options.push(w);
+    }
+    if (options.length >= count) break;
+  }
+  return shuffle(options);
+}
+/** Pick `count` picture words with distinct id/word/emoji, preferring earlier pools. */
+function pickDistinctWords(pools: Word[][], count: number): Word[] {
+  const seen = new Set<string>();
+  const picked: Word[] = [];
+  for (const pool of [...pools, ALL_WORDS]) {
+    for (const w of shuffle(pool)) {
+      if (picked.length >= count) break;
+      if (!isPictureWord(w)) continue;
+      const keys = [w.id, w.en.toLowerCase(), w.emoji];
+      if (keys.some(k => seen.has(k))) continue;
+      keys.forEach(k => seen.add(k));
+      picked.push(w);
+    }
+    if (picked.length >= count) break;
+  }
+  return picked;
+}
 const lessonKey = (u: Unit, part: number) => `${u.id}#${part}`;
 /** First not-yet-done sub-lesson of a unit (0 again once all done, for review). */
 function nextPart(u: Unit, data: ProgressData): number {
@@ -505,7 +546,19 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
   const beatRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pages = storyPages(unit);
   const q = unit.storyQ;
-  const options = useMemo(() => q ? shuffle(q.options) : [], [q]);
+  const options = useMemo(() => {
+    if (!q) return [];
+    const seen = new Set<string>();
+    const deduped = q.options.filter(o => {
+      if (seen.has(o.en.toLowerCase()) || seen.has(o.emoji)) return false;
+      seen.add(o.en.toLowerCase()); seen.add(o.emoji);
+      return true;
+    });
+    // Guarantee the correct answer is present and tappable.
+    if (!deduped.some(o => o.en === q.answerEn))
+      deduped.push(q.options.find(o => o.en === q.answerEn) ?? { en: q.answerEn, emoji: '⭐' });
+    return shuffle(deduped);
+  }, [q]);
 
   const stopChant = useCallback(() => {
     stopRef.current?.(); stopRef.current = null;
@@ -587,7 +640,7 @@ const GAME_TYPES = ['listen', 'hide', 'feed', 'count', 'memory'] as const;
 const GAME_NAMES: Record<string, string> = {
   listen: '👂 听音选图', hide: '🌿 捉迷藏', feed: '🐰 喂小兔', count: '🔢 数一数', memory: '🃏 记忆配对',
 };
-const NUM_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
+const NUM_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 
 function Games({ unit, words, part, wins, bump, onWin, encourage }: {
   unit: Unit; words: Word[]; part: number; wins: number; bump: Bump;
@@ -610,17 +663,21 @@ function GameRound({ type, unit, words, bump, onWin, encourage, onNext }: {
   onWin: (firstTry: boolean) => void; encourage: () => void; onNext: () => void;
 }) {
   const setup = useMemo(() => {
-    const target = pick(words);
-    const others = shuffle(unit.words.filter(w => w.id !== target.id));
-    const options = shuffle([target, ...others.slice(0, 2)]);
-    const count = unit.id === 'numbers'
-      ? Math.min(6, Math.max(2, NUM_WORDS.indexOf(target.en) || 3))
+    // Target comes from this sub-lesson; options are deduped by id/word/emoji
+    // and always include the target, so every round is winnable.
+    const target = pick(words.filter(isPictureWord).length ? words.filter(isPictureWord) : words);
+    const options = buildOptions(target, [words, unit.words]);
+    const numIdx = NUM_WORDS.indexOf(target.en);
+    const count = unit.id === 'numbers' && numIdx >= 1
+      ? numIdx // count exactly the target number, so the answer matches the word
       : 2 + Math.floor(Math.random() * 4); // 2-5
-    const memoryWords = shuffle(words).slice(0, 2);
-    return { target, options, count,
+    const countChoices = shuffle(Array.from(new Set(
+      [count, count + 1, count > 1 ? count - 1 : count + 2])));
+    const memoryWords = pickDistinctWords([words, unit.words], 2);
+    return { target, options, count, countChoices,
       cards: shuffle(memoryWords.flatMap(w => [{ key: `${w.id}a`, w }, { key: `${w.id}b`, w }])) };
   }, [unit, words]);
-  const { target, options, count, cards } = setup;
+  const { target, options, count, countChoices, cards } = setup;
   const [wrong, setWrong] = useState<string[]>([]);
   const [won, setWon] = useState(false);
   const [counted, setCounted] = useState<Set<number>>(new Set());
@@ -698,7 +755,7 @@ function GameRound({ type, unit, words, bump, onWin, encourage, onNext }: {
         {counted.size >= count && !won && (<>
           <p>一共有几个？</p>
           <div className="row">
-            {shuffle([count, count + 1, Math.max(1, count - 1)]).map(n => (
+            {countChoices.map(n => (
               <button key={n} className="big count-choice" disabled={wrong.includes(`n${n}`)}
                 onClick={() => n === count ? win() : miss(`n${n}`)}>{n}</button>))}
           </div>
@@ -724,7 +781,7 @@ function GameRound({ type, unit, words, bump, onWin, encourage, onNext }: {
                       const m = new Set(matched).add(a.w.id);
                       setMatched(m); setFlipped([]);
                       bump(a.w.id, { listenCorrect: 1 });
-                      if (m.size >= 2) { setWon(true); onWin(wrong.length === 0); }
+                      if (m.size >= new Set(cards.map(x => x.w.id)).size) { setWon(true); onWin(wrong.length === 0); }
                     } else {
                       setWrong(w => [...w, `m${wrong.length}`]);
                       bump(a.w.id, { listenWrong: 1 });
@@ -754,9 +811,11 @@ function ReviewQuiz({ reviews, mutate, celebrate, encourage, onDone }: {
   const [wrong, setWrong] = useState<string[]>([]);
   const [answered, setAnswered] = useState(false);
   const target = idx < queue.length ? wordById(queue[idx]) : undefined;
-  const options = useMemo(() => target
-    ? shuffle([target, ...shuffle(ALL_WORDS.filter(w => w.id !== target.id)).slice(0, 2)]) : [],
-    [target]);
+  const options = useMemo(() => {
+    if (!target) return [];
+    const homeUnit = UNITS.find(u => u.words.some(w => w.id === target.id));
+    return buildOptions(target, [homeUnit?.words ?? [], ALL_WORDS]);
+  }, [target]);
   useEffect(() => { if (queue.length === 0) onDone(); }, [queue.length, onDone]);
   useEffect(() => {
     if (target) { const t = setTimeout(() => speak(`Find the ${target.en}!`, { rate: 0.8 }), 300);
@@ -860,19 +919,22 @@ function AwarenessQuiz({ bump, mutate, celebrate, encourage }: {
   const q = useMemo(() => {
     const pair = game.pairs[round % game.pairs.length];
     const others = shuffle(game.pairs.filter(p => p !== pair));
+    // Options are deduped and always contain the answer exactly once.
+    const opts = (answer: string, distractors: string[]) =>
+      shuffle([answer, ...Array.from(new Set(distractors)).filter(d => d !== answer).slice(0, 2)]);
     if (game.id === 'aware.syllable') {
       const answer = pair[1];
       return { promptEn: pair[0], promptZh: `拍手数一数：${pair[0]} 有几个音节？`,
-        options: shuffle(Array.from(new Set([answer, ...others.map(p => p[1])])).slice(0, 3)),
+        options: opts(answer, others.map(p => p[1])),
         answer };
     }
     if (game.id === 'aware.rhyme') {
       return { promptEn: pair[0], promptZh: `哪个词和 ${pair[0]} 押韵（结尾听起来像）？`,
-        options: shuffle([pair[1], others[0][0], others[1][0]]), answer: pair[1] };
+        options: opts(pair[1], others.map(p => p[0])), answer: pair[1] };
     }
     const sound = ({ s: 'sss', c: 'c', f: 'fff', a: 'a' } as Record<string, string>)[pair[0][0]] ?? pair[0][0];
     return { promptEn: sound, promptZh: `哪个词是 ${sound} 开头的？点选项听一听`,
-      options: shuffle([pair[0], pair[1], others[0][1]]), answer: pair[0] };
+      options: opts(pair[0], [pair[1], ...others.map(p => p[1])]), answer: pair[0] };
   }, [game, round]);
   const [wrong, setWrong] = useState<string[]>([]);
   const [won, setWon] = useState(false);
