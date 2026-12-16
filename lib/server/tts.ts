@@ -29,19 +29,19 @@ function audioResponse(buf: Uint8Array, type = 'audio/mpeg') {
       // Cache per full URL (query included). Netlify-Vary stops the Netlify
       // CDN caching by path only, which once served "hello" for every word;
       // Cloudflare keys its cache on the full URL and ignores the header.
-      'Cache-Control': 'private, max-age=86400',
+      'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
       'Netlify-Vary': 'query=text|mode|line|song',
-      'CDN-Cache-Control': 'no-store',
+      'CDN-Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=604800',
       'Content-Length': String(buf.byteLength),
     },
   });
 }
 
-async function fetchAudio(url: string): Promise<Uint8Array | null> {
+async function fetchAudio(url: string, timeoutMs = 3000): Promise<Uint8Array | null> {
   try {
     const r = await fetch(url, {
       headers: { 'User-Agent': 'EnglishPlayground/1.0 (kids english learning app; contact duocai@muse.ai)' },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!r.ok) return null;
     const ct = r.headers.get('content-type') ?? '';
@@ -53,30 +53,50 @@ async function fetchAudio(url: string): Promise<Uint8Array | null> {
 
 async function humanRecording(word: string): Promise<{ buf: Uint8Array; type: string } | null> {
   const w = word.toLowerCase();
-  // Wikimedia Commons human pronunciations (En-us-<word>.ogg), verified live.
-  for (const name of [`En-us-${w}.ogg`, `En-${w}.ogg`]) {
-    const buf = await fetchAudio(`https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(name)}`);
-    if (buf) return { buf, type: 'audio/ogg' };
-  }
-  // DictionaryAPI phonetics audio (prefer -us.mp3) as second human source.
-  try {
-    const r = await fetch(
-      `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(w)}`,
-      { signal: AbortSignal.timeout(6000) },
-    );
-    if (!r.ok) return null;
-    const data = (await r.json()) as Array<{ phonetics?: Array<{ audio?: string }> }>;
-    const audios = (Array.isArray(data) ? data : [])
-      .flatMap(e => e.phonetics ?? [])
-      .map(p => p.audio ?? '')
-      .filter(a => a.startsWith('http'));
-    const pick = audios.find(a => a.includes('-us.mp3'))
-      ?? audios.find(a => a.endsWith('.mp3'))
-      ?? audios[0];
-    if (!pick) return null;
-    const buf = await fetchAudio(pick);
-    return buf ? { buf, type: 'audio/mpeg' } : null;
-  } catch { return null; }
+  // Race every human source in parallel with short timeouts: the old
+  // serial chain (Wikimedia x2, then DictionaryAPI, 8s each) could take
+  // 10s+ before Google fallback even started — the main "tap, long
+  // silence" cause. First real recording wins; all fail fast.
+  const candidates: Promise<{ buf: Uint8Array; type: string } | null>[] = [
+    ...[`En-us-${w}.ogg`, `En-${w}.ogg`].map(async name => {
+      const buf = await fetchAudio(
+        `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(name)}`, 2500);
+      return buf ? { buf, type: 'audio/ogg' } : null;
+    }),
+    (async () => {
+      try {
+        const r = await fetch(
+          `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(w)}`,
+          { signal: AbortSignal.timeout(2500) },
+        );
+        if (!r.ok) return null;
+        const data = (await r.json()) as Array<{ phonetics?: Array<{ audio?: string }> }>;
+        const audios = (Array.isArray(data) ? data : [])
+          .flatMap(e => e.phonetics ?? [])
+          .map(p => p.audio ?? '')
+          .filter(a => a.startsWith('http'));
+        const pick = audios.find(a => a.includes('-us.mp3'))
+          ?? audios.find(a => a.endsWith('.mp3'))
+          ?? audios[0];
+        if (!pick) return null;
+        const buf = await fetchAudio(pick, 2500);
+        return buf ? { buf, type: 'audio/mpeg' } : null;
+      } catch { return null; }
+    })(),
+  ];
+  return new Promise(resolve => {
+    let pending = candidates.length;
+    let settled = false;
+    for (const c of candidates) {
+      c.then(hit => {
+        if (settled) return;
+        if (hit) { settled = true; resolve(hit); }
+        else if (--pending === 0) { settled = true; resolve(null); }
+      }).catch(() => {
+        if (!settled && --pending === 0) { settled = true; resolve(null); }
+      });
+    }
+  });
 }
 
 const xmlEscape = (s: string) => s
@@ -142,12 +162,22 @@ async function googleTts(text: string, lang: string): Promise<Uint8Array | null>
         'User-Agent': 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
         Referer: 'https://translate.google.com/',
       },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(4000),
     });
     if (!r.ok) return null;
     const buf = new Uint8Array(await r.arrayBuffer());
     return buf.byteLength > 100 ? buf : null;
   } catch { return null; }
+}
+
+// Warm-instance memory cache: repeat words skip upstream entirely.
+const memCache = new Map<string, { buf: Uint8Array; type: string }>();
+function memPut(key: string, val: { buf: Uint8Array; type: string }) {
+  if (memCache.size >= 300) {
+    const oldest = memCache.keys().next().value;
+    if (oldest !== undefined) memCache.delete(oldest);
+  }
+  memCache.set(key, val);
 }
 
 export async function handleTts(req: Request, edgeSynth?: EdgeSynth): Promise<Response> {
@@ -162,22 +192,41 @@ export async function handleTts(req: Request, edgeSynth?: EdgeSynth): Promise<Re
   if (text.length > 200) return json({ error: 'text too long' }, 400);
   if (!/^[a-zA-Z-]{2,10}$/.test(lang)) return json({ error: 'bad lang' }, 400);
 
-  // 1. Single word (incl. hyphenated like bye-bye): real human recording.
-  //    Skipped in sing mode — a chant line must be sung, not read.
+  const cacheKey = `${lang}|${sing ? `sing${line}` : ''}|${text.toLowerCase()}`;
+  const cached = memCache.get(cacheKey);
+  if (cached) return audioResponse(cached.buf, cached.type);
+  const serve = (buf: Uint8Array, type = 'audio/mpeg') => {
+    memPut(cacheKey, { buf, type });
+    return audioResponse(buf, type);
+  };
+
+  // 1. Single word (incl. hyphenated like bye-bye): real human recording,
+  //    hedged — if no human source answers within 1.2s, Google starts in
+  //    parallel and whichever finishes first wins. Skipped in sing mode.
   if (!sing && /^[A-Za-z][A-Za-z-]*$/.test(text)) {
-    const human = await humanRecording(text);
-    if (human) return audioResponse(human.buf, human.type);
+    const humanP = humanRecording(text);
+    const hedged = await Promise.race([
+      humanP,
+      new Promise<null>(res => setTimeout(() => res(null), 1200)),
+    ]);
+    if (hedged) return serve(hedged.buf, hedged.type);
+    const winner = await Promise.race([
+      humanP.then(h => h && ({ buf: h.buf, type: h.type })),
+      googleTts(text, lang).then(g => g && ({ buf: g, type: 'audio/mpeg' })),
+    ]);
+    if (winner) return serve(winner.buf, winner.type);
+    // Both raced sources failed; fall through to Edge/Google retry below.
   }
   // 2. Edge neural voice (singing contour in sing mode), when available.
   if (edgeSynth) {
     const edge = sing
       ? await edgeSing(edgeSynth, text, line, songNotes)
       : await edgeSynth(xmlEscape(text), 0.85);
-    if (edge) return audioResponse(edge);
+    if (edge) return serve(edge);
   }
   // 3. Google Translate TTS.
   const google = await googleTts(text, lang);
-  if (google) return audioResponse(google);
+  if (google) return serve(google);
 
   return json({ error: 'all tts sources failed' }, 502);
 }
