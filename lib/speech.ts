@@ -71,7 +71,7 @@ export function speak(text: string, rateOrOpts: number | SpeakOptions = 0.72): b
   const est = Math.max(2000, (text.length / 8) * 1000 / (opts.rate ?? 0.72));
   setTimeout(() => { if (gen === playGen) finish(); }, est + 4000);
   try {
-    const a = new Audio(`/api/tts?lang=en&text=${encodeURIComponent(text)}`);
+    const a = new Audio(`/api/tts?v=2&lang=en&text=${encodeURIComponent(text)}`);
     a.preload = 'auto';
     // Server voice already slowed (Edge rate 0.85); gentle extra slow only.
     a.playbackRate = Math.min(1, Math.max(0.85, (opts.rate ?? 0.72) / 0.85));
