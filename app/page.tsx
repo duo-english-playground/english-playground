@@ -9,7 +9,8 @@ import {
   getStoredSyncCode, storeSyncCode, makeSyncCode, emptyProgress, markStudyToday, streakDays,
   SyncError, type ProgressData,
 } from '@/lib/storage';
-import { speak, speakQueue, cancelSpeech, sfx } from '@/lib/speech';
+import { speak, speakQueue, cancelSpeech, preloadSpeech, sfx } from '@/lib/speech';
+import { listenOnce, recognitionSupported, scoreRepeat, type RepeatVerdict } from '@/lib/recognition';
 
 type View = 'home' | 'lesson' | 'phonics' | 'parent';
 const STEPS = ['热身', '听词点图', '跟读', '动作指令', '玩游戏', '句型对话', '复习旧词', '得星啦'] as const;
@@ -164,6 +165,10 @@ export default function Page() {
   const stickers = data.stickers ?? [];
   const badges = earnedBadges(data);
   const minutes = Math.floor((Date.now() - startedAt) / 60000);
+
+  useEffect(() => { preloadSpeech(todayWords.map(w => w.en)); },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [nextUnit.id, todayPart]);
 
   const startLesson = (u: Unit) => {
     sfx.click(); setUnit(u); setPart(nextPart(u, data)); setView('lesson');
@@ -355,6 +360,8 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
   const [wordIdx, setWordIdx] = useState(0);
   const [frameIdx, setFrameIdx] = useState(0);
   const [heardSet, setHeardSet] = useState<Set<string>>(new Set());
+  const [tappedId, setTappedId] = useState('');
+  const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [repeatedSet, setRepeatedSet] = useState<Set<string>>(new Set());
   const [tprSet, setTprSet] = useState<Set<string>>(new Set());
   const [gameWins, setGameWins] = useState(0);
@@ -363,6 +370,17 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
   const [recording, setRecording] = useState(false);
   const recRef = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
+  // Honest follow-along assessment: recognition verdict (or parent rating),
+  // never unconditional praise. Stars only for a genuinely correct repeat.
+  const [feedback, setFeedback] = useState<{
+    target: string; verdict: RepeatVerdict | 'unheard' | 'unavailable';
+    heard?: string; wrongWords?: string[]; byParent?: boolean;
+  } | null>(null);
+  const [showParentRate, setShowParentRate] = useState(false);
+  const [speakStars, setSpeakStars] = useState(0);
+  const attemptsRef = useRef<Record<string, number>>({});
+  const stopListenRef = useRef<(() => void) | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const word = words[wordIdx % words.length];
   // Sentence-frame practice uses only semantically valid fillers for the
   // frame (e.g. a name for "I'm ___"), not arbitrary vocabulary words.
@@ -375,6 +393,23 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
 
   const markDone = useCallback((s: number) =>
     setDoneSteps(prev => prev[s] ? prev : prev.map((v, i) => i === s ? true : v)), []);
+  // Preload all audio this lesson can speak, so taps play instantly
+  // from cache instead of waiting on the network.
+  useEffect(() => {
+    preloadSpeech([
+      ...words.map(w => w.en),
+      ...unit.words.map(w => w.en),
+      ...words.map(w => `Find the ${w.en}!`),
+      ...unit.tpr.map(t => t.en),
+      ...fillers.map(f => fillFrame(unit.frame, f.en)),
+      ...storyPages(unit).map(pg => pg.en),
+      ...(unit.song ? unit.song.lines.map(l => l.text) : unit.chant),
+      ...(unit.storyQ ? [unit.storyQ.en, ...unit.storyQ.options.map(o => o.en)] : []),
+      ...PRAISE,
+    ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unit.id, part]);
+
   const celebrate = useCallback((big = false) => {
     const praise = pick(PRAISE);
     setBubble(praise); setBurst(b => b + 1);
@@ -399,31 +434,133 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
   }, [step]);
 
   const hearWord = (w: Word) => {
+    // Instant visual feedback first; sound follows from cache.
+    setTappedId(w.id);
+    if (tapTimer.current) clearTimeout(tapTimer.current);
+    tapTimer.current = setTimeout(() => setTappedId(''), 700);
     sfx.pop();
     if (!speak(w.en)) setMsg('这个浏览器没有英文语音，请家长读给孩子听');
     bump(w.id, { heard: 1 });
     setHeardSet(prev => new Set(prev).add(w.id));
   };
-  const repeatWord = (w: Word) => {
-    bump(w.id, { repeated: 1 });
-    setRepeatedSet(prev => new Set(prev).add(w.id));
-    celebrate();
+  /** Apply an assessed verdict. Correct = specific praise + star (max 2/lesson);
+   *  close = counts as practiced, gentle correction + demo, no star;
+   *  miss/unheard = demo + retry, counts only after 2 tries so no dead end. */
+  const applyVerdict = (
+    target: string, verdict: RepeatVerdict | 'unheard' | 'unavailable',
+    opts: { wordId?: string; heard?: string; wrongWords?: string[]; byParent?: boolean;
+      onPass?: () => void } = {},
+  ) => {
+    const key = `${opts.wordId ?? ''}:${target.toLowerCase()}`;
+    attemptsRef.current[key] = (attemptsRef.current[key] ?? 0) + 1;
+    const tries = attemptsRef.current[key];
+    setFeedback({ target, verdict, heard: opts.heard, wrongWords: opts.wrongWords, byParent: opts.byParent });
+    const pass = (countRepeat: boolean) => {
+      if (countRepeat && opts.wordId) {
+        bump(opts.wordId, { repeated: 1 });
+        setRepeatedSet(prev => new Set(prev).add(opts.wordId!));
+      }
+      opts.onPass?.();
+    };
+    if (verdict === 'correct') {
+      setBubble(`Yes! ${target}! 🎉`); setBurst(b => b + 1); sfx.correct();
+      setMsg(opts.heard && !opts.byParent
+        ? `🎉 听到了「${opts.heard}」，${target} 说对啦！`
+        : `🎉 ${target} 说对啦！`);
+      if (speakStars < 2) {
+        setSpeakStars(s => s + 1);
+        mutate(prev => ({ ...prev, stars: prev.stars + 1, updatedAt: Date.now() }));
+      }
+      setTimeout(() => speak(`Yes! ${target}! Great job!`, { rate: 0.85 }), 300);
+      pass(true);
+    } else if (verdict === 'close') {
+      setBubble('So close! 👏'); sfx.pop();
+      const wrong = opts.wrongWords?.filter(w => w !== target.toLowerCase());
+      setMsg(`👏 很接近啦！${opts.heard ? `听到的是「${opts.heard}」。` : ''}` +
+        (wrong?.length ? `注意 ${wrong.join('、')} 的发音，` : '') +
+        `再听一遍示范：${target}`);
+      setTimeout(() => speak(target, { rate: 0.72 }), 400);
+      pass(true);
+    } else {
+      setBubble('Try again! 💪'); sfx.wrong();
+      const giveUp = tries >= 2;
+      setMsg(verdict === 'unheard'
+        ? `👂 没听清，再大声一点试试。先听示范：${target}${giveUp ? '（练过啦，下次再来）' : ''}`
+        : `💪 ${opts.heard ? `听到的是「${opts.heard}」，和 ${target} 还不太像。` : ''}` +
+          `听示范，跟着慢慢说：${target}${giveUp ? '（练过啦，下次再来）' : ''}`);
+      setTimeout(() => speak(target, { rate: 0.72 }), 400);
+      if (giveUp) pass(true);
+    }
   };
-  const record = async () => {
+  const parentRate = (target: string, rating: RepeatVerdict,
+    opts: { wordId?: string; onPass?: () => void } = {}) => {
+    setShowParentRate(false);
+    applyVerdict(target, rating, { ...opts, byParent: true });
+  };
+  /** Record for playback (best-effort, local only) while recognition listens.
+   *  Some Android browsers cannot run both; recognition is the priority. */
+  const startPlaybackRecording = async () => {
     try {
-      if (recRef.current?.state === 'recording') { recRef.current.stop(); return; }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
       const rec = new MediaRecorder(stream); chunks.current = [];
       rec.ondataavailable = e => chunks.current.push(e.data);
       rec.onstop = () => {
-        setRecording(false);
-        setRecUrl(URL.createObjectURL(new Blob(chunks.current, { type: 'audio/webm' })));
+        if (chunks.current.length) {
+          setRecUrl(URL.createObjectURL(new Blob(chunks.current, { type: rec.mimeType || 'audio/webm' })));
+        }
         stream.getTracks().forEach(t => t.stop());
-        repeatWord(word);
+        if (streamRef.current === stream) streamRef.current = null;
       };
-      recRef.current = rec; rec.start(); setRecording(true);
-      setMsg('🎙️ 正在录音，再点一次停止（只在本机回放，不上传）');
-    } catch { setMsg('没有麦克风权限也没关系，大声跟读就可以啦'); repeatWord(word); }
+      recRef.current = rec; rec.start();
+    } catch { /* no mic for playback; recognition/parent rating still works */ }
+  };
+  const stopPlaybackRecording = () => {
+    try { if (recRef.current?.state === 'recording') recRef.current.stop(); } catch { /* noop */ }
+    streamRef.current?.getTracks().forEach(t => t.stop());
+    streamRef.current = null;
+  };
+  /** Main follow-along: listen, recognize, compare, honest feedback. */
+  const assessRepeat = async (target: string,
+    opts: { wordId?: string; onPass?: () => void } = {}) => {
+    if (recording) { stopListenRef.current?.(); return; }
+    setFeedback(null); setShowParentRate(false);
+    if (!recognitionSupported()) {
+      // iOS Safari / in-app browsers: record for playback, parent rates.
+      setMsg('这个浏览器不能自动识别发音，录下来听一听，再请家长评一评 👨‍👩‍👧');
+      setRecording(true);
+      await startPlaybackRecording();
+      setTimeout(() => { stopPlaybackRecording(); setRecording(false); setShowParentRate(true); }, 4000);
+      return;
+    }
+    cancelSpeech();
+    setRecording(true);
+    setMsg(`🎙️ 正在听，大声说：${target}（说完点停止）`);
+    void startPlaybackRecording();
+    let result = await listenOnce({ registerStop: fn => { stopListenRef.current = fn; } });
+    // Mic contention with MediaRecorder can fail capture; retry voice-only.
+    if (!result.ok && result.error === 'audio-capture') {
+      stopPlaybackRecording();
+      result = await listenOnce({ registerStop: fn => { stopListenRef.current = fn; } });
+    }
+    stopPlaybackRecording();
+    setRecording(false); stopListenRef.current = null;
+    if (result.ok) {
+      const scored = scoreRepeat(target, result.transcripts);
+      applyVerdict(target, scored.verdict,
+        { ...opts, heard: scored.heard, wrongWords: scored.wrongWords });
+    } else if (result.error === 'not-allowed') {
+      setFeedback({ target, verdict: 'unavailable' });
+      setMsg('没有麦克风权限，没法识别。请家长听孩子跟读后评一评 👨‍👩‍👧');
+      setShowParentRate(true);
+    } else if (result.error === 'no-speech' || result.error === 'aborted') {
+      applyVerdict(target, 'unheard', opts);
+    } else {
+      // network/unknown (Chrome recognition needs network): parent rating.
+      setFeedback({ target, verdict: 'unavailable' });
+      setMsg('识别服务连不上，请家长听孩子跟读后评一评 👨‍👩‍👧');
+      setShowParentRate(true);
+    }
   };
   const onGameWin = (firstTry: boolean) => {
     mutate(prev => markStudyToday({
@@ -437,6 +574,18 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
     setGameWins(w => w + 1);
     celebrate();
   };
+
+  const parentRateButtons = (target: string,
+    opts: { wordId?: string; onPass?: () => void } = {}) => (
+    <div className="parent-rate">
+      <p className="small">👨‍👩‍👧 家长评一评：孩子说得怎么样？</p>
+      <div className="row">
+        <button className="big" onClick={() => parentRate(target, 'correct', opts)}>🌟 说对了</button>
+        <button className="big alt" onClick={() => parentRate(target, 'close', opts)}>👏 差不多</button>
+        <button onClick={() => parentRate(target, 'miss', opts)}>💪 再练练</button>
+      </div>
+    </div>
+  );
 
   return (
     <section className="card lesson">
@@ -462,8 +611,9 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
         <p>点大图听单词，听完每个词哦 👂</p>
         <div className="grid word-grid">
           {words.map(w => (
-            <button key={w.id} className={`wordCard ${heardSet.has(w.id) ? 'heard' : ''}`}
+            <button key={w.id} className={`wordCard ${heardSet.has(w.id) ? 'heard' : ''} ${tappedId === w.id ? 'tapped' : ''}`}
               onClick={() => hearWord(w)}>
+              {tappedId === w.id && <span className="tap-star" aria-hidden>⭐</span>}
               {heardSet.has(w.id) && <span className="check">✓</span>}
               <span>{w.emoji}</span><b>{w.en}</b>
               <small>{w.zh}{w.action ? ` · ${w.action}` : ''}</small>
@@ -474,20 +624,32 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
 
       {step === 2 && (<div className="center">
         <p>听一听，大声跟读 🗣️（跟读 2 个词过关）</p>
-        <button className="wordCard" onClick={() => hearWord(word)}>
+        <button className={`wordCard ${tappedId === word.id ? 'tapped' : ''}`} onClick={() => hearWord(word)}>
+          {tappedId === word.id && <span className="tap-star" aria-hidden>⭐</span>}
           <span>{word.emoji}</span><b>{word.en}</b><small>{word.zh} · 点我听</small>
         </button>
         <div className="row">
           <button className="big" onClick={() => speak(word.en)}>🔊 听</button>
-          <button className="big alt" onClick={record}>{recording ? '⏹ 停' : '🎙️ 录我的声音'}</button>
+          <button className="big alt" onClick={() => void assessRepeat(word.en, { wordId: word.id })}>
+            {recording ? '⏹ 说完啦' : '🎙️ 说给我听'}</button>
         </div>
         <div className="row">
-          <button onClick={() => setWordIdx(i => (i + words.length - 1) % words.length)}>⬅ 上一个</button>
+          <button onClick={() => { setFeedback(null); setShowParentRate(false); setWordIdx(i => (i + words.length - 1) % words.length); }}>⬅ 上一个</button>
           <span>{(wordIdx % words.length) + 1}/{words.length}{repeatedSet.has(word.id) ? ' ✓' : ''}</span>
-          <button onClick={() => setWordIdx(i => i + 1)}>下一个 ➡</button>
+          <button onClick={() => { setFeedback(null); setShowParentRate(false); setWordIdx(i => i + 1); }}>下一个 ➡</button>
         </div>
         {recUrl && <audio controls src={recUrl} />}
-        <button className="big" onClick={() => repeatWord(word)}>✅ 我跟读啦</button>
+        {feedback && feedback.target === word.en && (
+          <p className={`feedback ${feedback.verdict}`}>
+            {feedback.verdict === 'correct' ? `🌟 ${word.en} 说对啦${feedback.byParent ? '（家长评的）' : ''}！`
+              : feedback.verdict === 'close' ? `👏 很接近！${feedback.wrongWords?.length ? `注意 ${feedback.wrongWords.join('、')}，` : ''}再听示范跟读一次`
+              : feedback.verdict === 'unavailable' ? '👨‍👩‍👧 这次没法自动识别，请家长评一评'
+              : `💪 还不太像，听示范慢慢说：${word.en}`}
+          </p>)}
+        {showParentRate
+          ? parentRateButtons(word.en, { wordId: word.id })
+          : <button className="link" onClick={() => setShowParentRate(true)}>
+              识别不准？请家长来评</button>}
       </div>)}
 
       {step === 3 && (<div className="center">
@@ -509,9 +671,23 @@ function Lesson({ unit, part, words, data, bump, mutate, reviews, onDone, onExit
           <span>{filler.emoji}</span><b>{filler.en}</b><small>{filler.zh} · 点我听整句</small>
         </button>
         <div className="row wrap">{fillers.map((f, i) =>
-          <button key={f.en} className="chip" onClick={() => { setFrameIdx(i); speak(fillFrame(unit.frame, f.en)); }}>
+          <button key={f.en} className="chip" onClick={() => { setFeedback(null); setShowParentRate(false); setFrameIdx(i); speak(fillFrame(unit.frame, f.en)); }}>
             {f.emoji} {f.en}</button>)}</div>
-        <button className="big" onClick={() => { const fw = filler.wordId ? wordById(filler.wordId) : undefined; if (fw) repeatWord(fw); else celebrate(); markDone(5); }}>✅ 我说出来啦</button>
+        <button className="big alt" onClick={() => void assessRepeat(fillFrame(unit.frame, filler.en),
+          { wordId: filler.wordId, onPass: () => markDone(5) })}>
+          {recording ? '⏹ 说完啦' : '🎙️ 说整句给我听'}</button>
+        {feedback && feedback.target === fillFrame(unit.frame, filler.en) && (
+          <p className={`feedback ${feedback.verdict}`}>
+            {feedback.verdict === 'correct' ? '🌟 整句说对啦！'
+              : feedback.verdict === 'close' ? `👏 很接近！${feedback.wrongWords?.length ? `注意 ${feedback.wrongWords.join('、')}，` : ''}再听示范`
+              : feedback.verdict === 'unavailable' ? '👨‍👩‍👧 这次没法自动识别，请家长评一评'
+              : '💪 还不太像，听示范慢慢说整句'}
+          </p>)}
+        {showParentRate
+          ? parentRateButtons(fillFrame(unit.frame, filler.en),
+              { wordId: filler.wordId, onPass: () => markDone(5) })
+          : <button className="link" onClick={() => setShowParentRate(true)}>
+              识别不准？请家长来评</button>}
       </div>)}
 
       {step === 6 && (
@@ -709,10 +885,14 @@ function WarmUp({ unit, onDone, celebrate, encourage }: {
 }
 
 // ---------------------------------------------------------------- Games
-const GAME_TYPES = ['listen', 'hide', 'feed', 'count', 'memory'] as const;
+// 8 rotating game types: consecutive rounds never repeat a type, and the
+// starting offset shifts per sub-lesson so units feel different.
+const GAME_TYPES = ['listen', 'hide', 'shadow', 'feed', 'puzzle', 'count', 'action', 'memory'] as const;
 const GAME_NAMES: Record<string, string> = {
-  listen: '👂 听音选图', hide: '🌿 捉迷藏', feed: '🐰 喂小兔', count: '🔢 数一数', memory: '🃏 记忆配对',
+  listen: '👂 听音选图', hide: '🌿 草丛捉迷藏', shadow: '🌑 影子配对', feed: '🐰 喂小兔',
+  puzzle: '🧩 句型拼图', count: '🔢 数一数', action: '🤸 听指令做动作', memory: '🃏 记忆配对',
 };
+const GAME_CHEERS = ['没关系，再看看线索！🌈', '差一点点，你可以的！💪', '慢慢来，仔细听一听！👂', '好尝试！再找一找！⭐'];
 const NUM_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 
 function Games({ unit, words, part, wins, bump, onWin, encourage }: {
@@ -724,7 +904,7 @@ function Games({ unit, words, part, wins, bump, onWin, encourage }: {
   return (
     <div className="center">
       <p><b>{GAME_NAMES[type]}</b> · 已找对 {wins} 次（找对 2 次过关）</p>
-      <GameRound key={`${type}-${round}`} type={type} unit={unit} words={words} bump={bump}
+      <GameRound key={`${type}-${round}`} type={type} round={round} unit={unit} words={words} bump={bump}
         onWin={firstTry => onWin(firstTry)} encourage={encourage}
         onNext={() => setRound(r => r + 1)}
         onRetry={() => setRound(r => r + GAME_TYPES.length)} />
@@ -732,8 +912,8 @@ function Games({ unit, words, part, wins, bump, onWin, encourage }: {
   );
 }
 
-function GameRound({ type, unit, words, bump, onWin, encourage, onNext, onRetry }: {
-  type: string; unit: Unit; words: Word[]; bump: Bump;
+function GameRound({ type, round, unit, words, bump, onWin, encourage, onNext, onRetry }: {
+  type: string; round: number; unit: Unit; words: Word[]; bump: Bump;
   onWin: (firstTry: boolean) => void; encourage: () => void; onNext: () => void;
   onRetry: () => void;
 }) {
@@ -746,59 +926,79 @@ function GameRound({ type, unit, words, bump, onWin, encourage, onNext, onRetry 
     // Target comes from this sub-lesson; options are deduped by id/word/emoji
     // and always include the target, so every round is winnable.
     const target = pick(words.filter(isPictureWord).length ? words.filter(isPictureWord) : words);
-    const options = buildOptions(target, [words, unit.words]);
+    // Difficulty ramps with rounds played: 3 options early, 4 later.
+    const options = buildOptions(target, [words, unit.words], round >= 3 ? 4 : 3);
     const numIdx = NUM_WORDS.indexOf(target.en);
     const count = unit.id === 'numbers' && numIdx >= 1
       ? numIdx // count exactly the target number, so the answer matches the word
       : 2 + Math.floor(Math.random() * 4); // 2-5
     const countChoices = shuffle(Array.from(new Set(
       [count, count + 1, count > 1 ? count - 1 : count + 2])));
-    const memoryWords = pickDistinctWords([words, unit.words], 2);
-    return { target, options, count, countChoices,
+    const memoryWords = pickDistinctWords([words, unit.words], round >= 3 ? 3 : 2);
+    // Sentence puzzle reuses the unit frame + a legal filler (no new vocab).
+    const fillers = frameFillers(unit);
+    const filler = fillers.find(f => f.wordId === target.id) ?? pick(fillers);
+    const sentence = fillFrame(unit.frame, filler.en);
+    const tokens = sentence.replace(/[.?!]+$/, '').split(/\s+/).filter(Boolean);
+    const chips = shuffle(tokens.map((t, i) => ({ key: `${i}-${t}`, t })));
+    // Action check-in reuses the unit's own TPR instructions (2 in a row).
+    const actions = shuffle(unit.tpr).slice(0, Math.min(2, unit.tpr.length));
+    return { target, options, count, countChoices, sentence, tokens, chips, actions,
       cards: shuffle(memoryWords.flatMap(w => [{ key: `${w.id}a`, w }, { key: `${w.id}b`, w }])) };
   });
-  const { target, options, count, countChoices, cards } = setup;
+  const { target, options, count, countChoices, cards, sentence, tokens, chips, actions } = setup;
   const [wrong, setWrong] = useState<string[]>([]);
   const [won, setWon] = useState(false);
   const [counted, setCounted] = useState<Set<number>>(new Set());
   const [flipped, setFlipped] = useState<string[]>([]);
+  const [cheer, setCheer] = useState('');
+  const [shakeId, setShakeId] = useState('');
+  const [built, setBuilt] = useState<string[]>([]); // puzzle chip keys, in tap order
+  const [actionIdx, setActionIdx] = useState(0);
   const [matched, setMatched] = useState<Set<string>>(new Set());
   const itemEn = unit.id === 'numbers' ? 'apples' : target.en;
   const itemEmoji = unit.id === 'numbers' ? '🍎' : target.emoji;
   const prompt = type === 'feed' ? `Give Bunny the ${target.en}!`
     : type === 'count' ? `Count the ${itemEn}!`
+    : type === 'shadow' ? `Find the shadow of the ${target.en}!`
+    : type === 'puzzle' ? sentence
+    : type === 'action' ? (actions[actionIdx]?.en ?? target.en)
     : `Find the ${target.en}!`;
 
   // Never-stuck fallback: every option tapped and still not won -> offer a
   // fresh round of the same game. (With a stable setup the target is always
   // among the options, so this is only a safety net.)
   const exhausted = !won && (
-    ((type === 'listen' || type === 'hide' || type === 'feed') &&
+    ((type === 'listen' || type === 'hide' || type === 'feed' || type === 'shadow') &&
       options.length > 0 && options.every(o => wrong.includes(o.id))) ||
     (type === 'count' && counted.size >= count &&
       countChoices.every(n => wrong.includes(`n${n}`))));
-  const onlyTargetLeft = !won && (type === 'listen' || type === 'hide' || type === 'feed') &&
+  const onlyTargetLeft = !won && (type === 'listen' || type === 'hide' || type === 'feed' || type === 'shadow') &&
     options.filter(o => !wrong.includes(o.id)).length === 1 &&
     !wrong.includes(target.id);
 
   useEffect(() => { const t = setTimeout(() => speak(prompt, { rate: 0.8 }), 350); return () => clearTimeout(t); },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    []);
+    [actionIdx]);
   const win = () => {
     if (won) return;
     setWon(true);
     bump(target.id, { listenCorrect: 1 });
-    setTimeout(() => speak(target.en, { rate: 0.8 }), 500);
+    setCheer('');
+    setTimeout(() => speak(type === 'puzzle' ? sentence : target.en, { rate: 0.8 }), 500);
     onWin(wrong.length === 0);
   };
   const miss = (id: string) => {
     if (won || wrong.includes(id)) return;
     setWrong(w => [...w, id]);
+    setCheer(pick(GAME_CHEERS));
+    setShakeId(id);
+    setTimeout(() => setShakeId(''), 550);
     bump(target.id, { listenWrong: 1 });
     encourage();
   };
   const optionCard = (o: Word, extra = '') => (
-    <button key={o.id} className={`wordCard ${extra} ${won && o.id === target.id ? 'correct' : ''} ${onlyTargetLeft && o.id === target.id ? 'hint-pulse' : ''}`}
+    <button key={o.id} className={`wordCard ${extra} ${won && o.id === target.id ? 'correct' : ''} ${onlyTargetLeft && o.id === target.id ? 'hint-pulse' : ''} ${shakeId === o.id ? 'shake' : ''}`}
       disabled={wrong.includes(o.id) || won}
       onClick={() => o.id === target.id ? win() : miss(o.id)}>
       <span>{o.emoji}</span>
@@ -811,18 +1011,91 @@ function GameRound({ type, unit, words, bump, onWin, encourage, onNext, onRetry 
 
       {(type === 'listen') && <div className="grid game-grid">{options.map(o => optionCard(o))}</div>}
 
-      {type === 'hide' && (<>
-        <p>小动物躲在草丛里，点一点找找看！🌿</p>
+      {type === 'hide' && (() => {
+        // Clue-based hide-and-seek (never pure guessing): every friend peeks
+        // over the grass, the target's grass wiggles with footprints in
+        // front, and each miss reveals more of everyone.
+        const peek = won ? 1 : [0.42, 0.62, 0.85][Math.min(wrong.length, 2)];
+        return (<>
+        <p>听一听，<b>{target.en}</b> 躲在哪丛摇晃的草后面？看脚印找找看！🐾</p>
+        {target.action && <p className="small">💡 线索：它会{target.action}哦</p>}
         <div className="grid game-grid">{options.map(o => {
           const revealed = won && o.id === target.id || wrong.includes(o.id);
+          const isTarget = o.id === target.id;
           return (
-            <button key={o.id} className={`wordCard grass ${won && o.id === target.id ? 'correct pop-in' : ''} ${onlyTargetLeft && o.id === target.id ? 'hint-pulse' : ''}`}
+            <button key={o.id} aria-label={revealed ? o.en : '草丛'}
+              className={`wordCard grass ${won && isTarget ? 'correct pop-in' : ''} ${(onlyTargetLeft || wrong.length >= 2) && isTarget && !won ? 'hint-pulse' : ''} ${shakeId === o.id ? 'shake' : ''}`}
               disabled={wrong.includes(o.id) || won}
-              onClick={() => o.id === target.id ? win() : miss(o.id)}>
-              <span>{revealed ? o.emoji : '🌿'}</span>
-              {won && o.id === target.id && <b>{o.en}</b>}
+              onClick={() => isTarget ? win() : miss(o.id)}>
+              <span className="peek-wrap">
+                <span className="peek-face" style={{ transform: `translateY(${(1 - (revealed ? 1 : peek)) * 58}%)` }}>{o.emoji}</span>
+                {!revealed && <span className="peek-grass">🌿🌿🌿</span>}
+              </span>
+              {isTarget && !revealed && <small className="footprints">🐾🐾</small>}
+              {revealed && <b>{o.en}</b>}
             </button>);
         })}</div>
+        {!won && wrong.length === 1 && <p className="msg">💡 草丛摇得更厉害啦，耳朵露出来了，再看看！</p>}
+        {!won && wrong.length >= 2 && <p className="msg">💡 它快藏不住啦，点发光的那丛草！</p>}
+        </>);
+      })()}
+
+      {type === 'shadow' && (<>
+        <p>这是谁的影子？点一点配对！🌑</p>
+        <div className="shadow-target">{target.emoji}<small>{target.en}</small></div>
+        <div className="grid game-grid">{options.map(o => optionCard(o, 'shadow-card'))}</div>
+        {!won && wrong.length >= 2 && <p className="msg">💡 看形状：和上面长得一样的影子就是它！</p>}
+      </>)}
+
+      {type === 'puzzle' && (() => {
+        const nextToken = tokens[built.length];
+        return (<>
+        <p>听一听，按顺序点词，拼出这句话！🧩</p>
+        <div className="puzzle-built" aria-live="polite">
+          {tokens.map((t, i) => <span key={i} className={i < built.length ? 'puzzle-slot filled' : 'puzzle-slot'}>
+            {i < built.length ? t : '· · ·'}</span>)}
+        </div>
+        <div className="row puzzle-chips">
+          {chips.map(c => {
+            const used = built.includes(c.key);
+            const hinted = !won && wrong.length >= 2 && !used && c.t === nextToken;
+            return (
+              <button key={c.key} disabled={used || won}
+                className={`chip puzzle-chip ${used ? 'used' : ''} ${hinted ? 'hint-pulse' : ''} ${shakeId === c.key ? 'shake' : ''}`}
+                onClick={() => {
+                  sfx.pop(); speak(c.t, { rate: 0.8 });
+                  if (c.t === nextToken) {
+                    const next = [...built, c.key];
+                    setBuilt(next);
+                    if (next.length >= tokens.length) win();
+                  } else {
+                    // Wrong chips stay tappable (never a dead end); two
+                    // misses light up the next correct word.
+                    setWrong(w => [...w, `pz${w.length}`]);
+                    setCheer(pick(GAME_CHEERS));
+                    setShakeId(c.key);
+                    setTimeout(() => setShakeId(''), 550);
+                    encourage();
+                  }
+                }}>{c.t}</button>);
+          })}
+        </div>
+        {won && <p className="msg">🎉 {sentence}</p>}
+        {!won && wrong.length >= 2 && <p className="msg">💡 发光的词就是下一个，点它！</p>}
+        </>);
+      })()}
+
+      {type === 'action' && actions[actionIdx] && (<>
+        <p>听指令，做动作！做完点打卡 ✅（{actionIdx + 1}/{actions.length}）</p>
+        <div className="action-scene">{unit.emoji}<small>{actions[actionIdx].zh}</small></div>
+        <div className="dots">{actions.map((_, i) =>
+          <span key={i} className={i < actionIdx || won ? 'dot on' : 'dot'} />)}</div>
+        {!won && <button className="big" onClick={() => {
+          sfx.correct();
+          if (actionIdx + 1 >= actions.length) win();
+          else setActionIdx(actionIdx + 1);
+        }}>✅ 我做完啦</button>}
+        {won && <p className="msg">🎉 动作都做对啦，太棒了！</p>}
       </>)}
 
       {type === 'feed' && (<>
@@ -857,7 +1130,7 @@ function GameRound({ type, unit, words, bump, onWin, encourage, onNext, onRetry 
 
       {type === 'memory' && (<>
         <p>翻一翻，找出一样的两个！🃏</p>
-        <div className="grid memory-grid">
+        <div className={`grid memory-grid ${cards.length > 4 ? 'memory-grid-3' : ''}`}>
           {cards.map(c => {
             const open = flipped.includes(c.key) || matched.has(c.w.id);
             return (
@@ -888,6 +1161,7 @@ function GameRound({ type, unit, words, bump, onWin, encourage, onNext, onRetry 
         </div>
       </>)}
 
+      {cheer && !won && <p className="msg">{cheer}</p>}
       {onlyTargetLeft && <p className="msg">💡 就剩一个啦，点它试试！</p>}
       {exhausted && (<>
         <p className="msg">没关系，我们再玩一次！🌈</p>
@@ -972,6 +1246,12 @@ function Phonics({ bump, mutate, data, onExit }: {
   const celebrate = useCallback(() => {
     setBubble(pick(PRAISE)); setBurst(b => b + 1); sfx.correct();
   }, []);
+  useEffect(() => {
+    preloadSpeech([
+      ...group.sounds.map(x => `${x.sound}. ${x.word}.`),
+      ...group.blends.map(b => b.split('').join(' ') + '. ' + b),
+    ]);
+  }, [group]);
   return (
     <section className="card">
       <Confetti burst={burst} />

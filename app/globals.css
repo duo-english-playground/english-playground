@@ -342,3 +342,49 @@ a.song-video-link{display:inline-flex;align-items:center;justify-content:center;
 .song-actions{flex-wrap:wrap;justify-content:center;gap:10px;margin-top:12px}
 .song-actions .big{flex:1 1 160px;max-width:300px}
 @media (max-width:374px){.chant{font-size:20px}.song-video{border-radius:14px}}
+
+/* ---- Clue-based hide-and-seek + new consolidation games ---- */
+.grass{position:relative;overflow:hidden}
+.peek-wrap{position:relative;display:block;height:1.25em;overflow:hidden}
+.peek-face{display:block;transition:transform .45s ease}
+.peek-grass{position:absolute;left:0;right:0;bottom:-.35em;font-size:.55em;line-height:1;pointer-events:none}
+.footprints{display:block;font-size:22px;animation:wiggle 1.1s ease-in-out infinite}
+.grass:not(:disabled) .peek-grass{animation:grass-sway 1.6s ease-in-out infinite}
+@keyframes grass-sway{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(2deg)}}
+@keyframes wiggle{0%,100%{transform:translateX(-3px)}50%{transform:translateX(3px)}}
+.shake{animation:shake .5s ease}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-8px)}40%{transform:translateX(8px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}
+.shadow-target{font-size:84px;line-height:1.15;display:flex;flex-direction:column;align-items:center;margin:6px 0}
+.shadow-target small{font-size:20px;font-weight:800;color:#e05a8a}
+.shadow-card span{filter:brightness(0);opacity:.55}
+.shadow-card.correct span{filter:none;opacity:1}
+.puzzle-built{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:14px 0;min-height:52px}
+.puzzle-slot{font-size:22px;font-weight:800;color:#bbb;border-bottom:4px dashed #ffd6e7;padding:6px 10px;min-width:56px}
+.puzzle-slot.filled{color:#333;border-bottom-color:#2fbf71;animation:pop-in .35s ease}
+.puzzle-chips{gap:10px}
+.puzzle-chip{font-size:22px;font-weight:800;padding:14px 20px;min-height:56px}
+.puzzle-chip.used{opacity:.25}
+.action-scene{font-size:84px;line-height:1.15;display:flex;flex-direction:column;align-items:center;margin:6px 0;animation:bounce 1.6s ease-in-out infinite}
+.action-scene small{font-size:20px;font-weight:800;color:#e05a8a}
+.memory-grid-3{grid-template-columns:repeat(3,minmax(0,1fr));max-width:560px}
+@media (prefers-reduced-motion:reduce){
+  .footprints,.grass:not(:disabled) .peek-grass,.shake,.action-scene{animation:none}
+  .peek-face{transition:none}
+}
+
+/* Instant tap feedback on word cards (sound may follow from cache) */
+.wordCard.tapped{animation:tap-pop .45s ease;outline:4px solid #ffd166}
+.wordCard .tap-star{position:absolute;top:6px;left:10px;font-size:30px;animation:tap-star .7s ease forwards;pointer-events:none;z-index:2}
+@keyframes tap-pop{0%{transform:scale(1)}35%{transform:scale(1.09)}100%{transform:scale(1)}}
+@keyframes tap-star{0%{transform:scale(.4) translateY(6px);opacity:0}35%{transform:scale(1.25) translateY(-4px);opacity:1}100%{transform:scale(1) translateY(-14px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.wordCard.tapped,.wordCard .tap-star{animation:none}}
+
+/* Honest follow-along feedback + parent 3-level rating */
+.feedback{font-size:19px;font-weight:800;border-radius:16px;padding:14px 16px;margin:14px auto;max-width:560px;line-height:1.45}
+.feedback.correct{background:#e6f9ee;color:#137a43;outline:3px solid #2fbf71}
+.feedback.close{background:#fff6db;color:#8a6500;outline:3px solid #ffd166}
+.feedback.miss,.feedback.unheard{background:#ffeef4;color:#b03a5b;outline:3px solid #ffb3c6}
+.feedback.unavailable{background:#eef4ff;color:#2b5ea7;outline:3px solid #a8c8f8}
+.parent-rate{margin:12px auto;max-width:640px}
+.parent-rate .row .big{flex:1 1 150px}
+.parent-rate .row button{min-height:56px}
