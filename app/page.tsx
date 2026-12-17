@@ -348,11 +348,55 @@ export default function Page() {
             }}>使用这个同步码</button>
           </div>
           {syncMsg && <p>{syncMsg}</p>}
+          <ListeningList currentUnitId={nextUnit.id} />
           <OpengopToggle />
         </section>
       )}
       <footer>听说优先 · 理解先于开口 · 不考试、不刷题，玩中学 🌈</footer>
     </main>
+  );
+}
+
+/** 熏听清单: the 21 real-human nursery songs, one per unit, in curriculum
+ *  order. Data comes straight from UNITS + lib/songs.ts so the Bilibili
+ *  episode page can never drift from the in-lesson song. Tapping a row
+ *  opens that exact episode on Bilibili in a new tab. */
+function ListeningList({ currentUnitId }: { currentUnitId: string }) {
+  const rows = UNITS.filter(u => u.song);
+  return (
+    <details className="listening-box" open>
+      <summary>🎧 熏听清单（{rows.length} 首真人儿歌，点开在 B 站播放）</summary>
+      <div className="listening-how">
+        <p><b>每天 3 首就够：</b>正在学的单元 1 首 + 学过的复习 1 首 + 孩子自选 1 首。</p>
+        <p><b>放在生活里听：</b>早餐、洗澡、睡前循环播放，当背景音就好。</p>
+        <p><b>只听不要求跟唱：</b>不用暂停、不用提问、不用考她记住了什么，
+          听多了自然会哼、会蹦单词。</p>
+        <p><b>一周轮换：</b>「正在学的」跟着课程进度走，「复习」按下面的顺序每周换一批学过的，
+          「自选」让孩子自己点，喜欢的可以天天听。</p>
+      </div>
+      {[0, 1].map(level => (
+        <div key={level}>
+          <h4>Level {level}{level === 1 ? '（进阶）' : ''}</h4>
+          <div className="listening-list">
+            {rows.filter(u => (u.level ?? 0) === level).map(u => (
+              <a key={u.id} className="listening-row"
+                href={`https://www.bilibili.com/video/BV1AK4y1L77Y/?p=${u.song!.bilibiliPage}`}
+                target="_blank" rel="noreferrer">
+                <span className="listening-emoji" aria-hidden>{u.emoji}</span>
+                <span className="listening-text">
+                  <b>{u.titleZh} · {u.song!.titleZh}
+                    {u.id === currentUnitId && <span className="listening-now">正在学</span>}</b>
+                  <small>{u.song!.titleEn}</small>
+                </span>
+                <span className="listening-play" aria-hidden>▶</span>
+              </a>
+            ))}
+          </div>
+        </div>
+      ))}
+      <p className="small">点任意一首会在 B 站打开对应分集（真人演唱）。
+        熏听不算屏幕时间，但播放时尽量只听声音、不盯着看画面。</p>
+    </details>
   );
 }
 

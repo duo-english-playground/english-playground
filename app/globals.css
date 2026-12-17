@@ -417,3 +417,19 @@ a.song-video-link{display:inline-flex;align-items:center;justify-content:center;
 .opengop-box .link{display:block;margin-top:10px;min-height:48px}
 .opengop-progress{height:14px;background:#e3e8d1;border-radius:999px;overflow:hidden;margin-top:10px}
 .opengop-progress>div{height:100%;background:#51cf66;border-radius:999px;transition:width .2s}
+
+/* 熏听清单 (parent corner): collapsible, big tap rows for phones */
+.listening-box{margin-top:20px;padding:16px;background:#fff7e6;border:2px dashed #ffd166;border-radius:18px}
+.listening-box summary{cursor:pointer;font-size:19px;font-weight:900;min-height:48px;display:flex;align-items:center}
+.listening-how p{margin:8px 0;line-height:1.55}
+.listening-box h4{margin:16px 0 8px;font-size:16px;opacity:.75}
+.listening-list{display:flex;flex-direction:column;gap:8px}
+.listening-row{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 14px;background:#fff;border-radius:14px;color:inherit;text-decoration:none;box-shadow:0 1px 4px rgba(0,0,0,.06);-webkit-tap-highlight-color:transparent}
+.listening-row:active{transform:scale(.99);background:#fff3d6}
+.listening-emoji{font-size:28px;flex:none}
+.listening-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.listening-text b{font-size:16px;line-height:1.35}
+.listening-text small{opacity:.65;font-size:13px;line-height:1.3;overflow-wrap:anywhere}
+.listening-now{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:#ff8fab;color:#fff;font-size:12px;font-weight:800;vertical-align:2px}
+.listening-play{flex:none;width:44px;height:44px;border-radius:50%;background:#ff8fab;color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px}
+@media (min-width:768px){.listening-list{display:grid;grid-template-columns:1fr 1fr}}
